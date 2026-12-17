@@ -1,0 +1,11 @@
+RESULTS AGAINST THE EXACT SOLUTION
+Worst cell behind the shock (x 0.4-0.95 ft along the wedge, 20-80% of the shock height), % from exact
+
+  Grid  Cell dx x dy (ft)  Shock angle     Pressure        Density         Temperature     Velocity        Shock (ft)    
+                           (exact 36.945)  DBM    WIND     DBM    WIND     DBM    WIND     DBM    WIND     DBM    WIND   
+  A     0.01918 x 0.01695  36.947          0.752  8.539    0.822  5.807    0.575  2.582    0.401  1.818    0.0415 0.0305 
+  B     0.00959 x 0.00849  36.948          0.531  0.873    0.410  0.697    0.285  0.550    0.283  0.389    0.0204 0.0166 
+  C     0.00482 x 0.00425  36.944          0.268  0.174    0.207  0.415    0.083  0.431    0.072  0.319    0.0102 0.0087 
+  D     0.00299 x 0.00263  36.945          0.212  0.089    0.148  0.356    0.068  0.352    0.063  0.249    0.0059 0.0047 
+
+Shock (ft): 10-90% rise of the pressure across the shock along NASA's cut at x = 0.8 ft

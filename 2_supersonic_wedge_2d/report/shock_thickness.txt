@@ -1,0 +1,10 @@
+Shock thickness, 10-90% rise normal to the exact shock, mean over x = 0.4-0.95 ft along the wedge
+Grid Code  width p (ft)   spacing (ft)   cells, p cells, rho   band share %
+A    DBM        0.02993        0.01572       1.90       1.94          99.95
+A    WIND       0.02296        0.01315       1.76       1.80          94.95
+B    DBM        0.01500        0.00787       1.91       1.94          99.98
+B    WIND       0.01211        0.00654       1.87       1.90          99.92
+C    DBM        0.00751        0.00394       1.91       1.94          99.99
+C    WIND       0.00617        0.00327       1.90       1.92         100.00
+D    DBM        0.00465        0.00244       1.91       1.94         100.00
+D    WIND       0.00380        0.00203       1.88       1.91         100.00

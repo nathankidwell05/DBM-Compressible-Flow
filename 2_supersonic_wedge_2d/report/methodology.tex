@@ -1,0 +1,3487 @@
+\documentclass[11pt]{article}
+
+% ===========================================================================
+%  PACKAGES
+% ===========================================================================
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{caption}
+\usepackage{graphicx}          % for \includegraphics in later sections
+\usepackage{float}             % for [H] placement if needed
+\usepackage[section]{placeins}  % keeps each figure and table inside its own section
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, shapes.geometric}
+\usepackage{microtype}         % finer spacing and line breaking
+\usepackage{fancyhdr}          % running header and footer
+\usepackage[explicit]{titlesec} % control of heading spacing
+\usepackage{xcolor}
+\usepackage[titles]{tocloft}   % compact table of contents
+\usepackage[colorlinks=true, linkcolor=blue!50!black, citecolor=blue!50!black,
+            urlcolor=blue!50!black]{hyperref}
+
+\graphicspath{{./}{figures/}}  % images may sit at the top level or in figures/
+\captionsetup{font=small, labelfont=bf}
+\setlength{\parskip}{0.6em}
+\setlength{\parindent}{0pt}
+\numberwithin{equation}{section}   % equations numbered (1.1), (2.3), ...
+% let text fill pages around floats instead of leaving half-empty float pages
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.8}
+\setcounter{topnumber}{3}
+\setcounter{bottomnumber}{2}
+\setcounter{totalnumber}{5}
+% no single lines stranded at the top or bottom of a page
+\widowpenalty=10000
+\clubpenalty=10000
+\displaywidowpenalty=10000
+
+% headings: keep the default look, but tighten the space around them
+\titleformat{\section}{\Large\bfseries}{\thesection}{1em}{#1}
+\titleformat{\subsection}{\large\bfseries}{\thesubsection}{1em}{#1}
+\titleformat{\subsubsection}{\normalsize\bfseries}{\thesubsubsection}{1em}{#1}
+\titleformat{\paragraph}[runin]{\normalsize\bfseries}{}{0pt}{#1}
+\titlespacing*{\section}{0pt}{1.6em}{0.6em}
+\titlespacing*{\subsection}{0pt}{1.2em}{0.4em}
+\titlespacing*{\paragraph}{0pt}{0.4em}{0.8em}
+
+% compact table of contents
+\setlength{\cftbeforesecskip}{0.15em}
+\setlength{\cftbeforetoctitleskip}{0pt}
+\setlength{\cftaftertoctitleskip}{0.6em}
+\setlength{\cftbeforesubsecskip}{0pt}
+\renewcommand{\cftsecfont}{\small\bfseries}
+\renewcommand{\cftsecpagefont}{\small\bfseries}
+\renewcommand{\cftsubsecfont}{\small}
+\renewcommand{\cftsubsecpagefont}{\small}
+
+% running header: short title on the left, current section on the right
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\itshape KT-D2V9 discrete Boltzmann solver: Mach 2.5 wedge}
+\fancyhead[R]{\small\itshape\nouppercase{\leftmark}}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\setlength{\headheight}{14pt}
+\renewcommand{\sectionmark}[1]{\markboth{\thesection\quad #1}{}}
+\fancypagestyle{plain}{\fancyhf{}\fancyfoot[C]{\thepage}\renewcommand{\headrulewidth}{0pt}}
+
+% ===========================================================================
+%  SHORTHAND
+% ===========================================================================
+\newcommand{\ci}{\mathbf{c}_i}
+\newcommand{\uu}{\mathbf{u}}
+\newcommand{\feq}{f_i^{\,eq}}
+
+% ===========================================================================
+%  TITLE
+% ===========================================================================
+\title{Methodology of the KT-D2V9 Discrete Boltzmann Solver\\[4pt]
+       \large Mach 2.5 Flow over a 15$^\circ$ Wedge}
+\author{Nathan Kidwell}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+This report describes a discrete Boltzmann method (DBM) for inviscid
+compressible flow, built on the KT-D2V9 velocity model, and tests it on
+NASA's Mach~2.5 flow over a $15^\circ$ wedge. Nine particle populations
+stream through a uniform finite-volume grid, with a Lax--Friedrichs flux
+split, WENO5-Z reconstruction and SSP-RK3 time stepping, and then collide
+with an exact BGK relaxation. The solution is measured against the exact
+oblique-shock solution and against NASA's WIND code on four matched
+grids, with the same area-weighted errors over three regions: the whole
+field, the field without the shock, and a plateau behind the shock.
+On the finest grid the DBM shock angle is within $0.0001^\circ$ of the
+exact value. Behind the shock the DBM errors are 2.0 to 3.8 times lower
+than WIND's in density, temperature and velocity, and 1.37 times higher
+in pressure, because of a small ripple behind the DBM shock. With the
+shock included, WIND's errors are 5 to 14\% lower, because its grid is
+finer at the shock and because of where each captured shock sits.
+\end{abstract}
+
+\begin{center}
+\fbox{\begin{minipage}{0.92\textwidth}
+\vspace{2pt}
+\textbf{Key results (finest grid, D)}
+\begin{itemize}\setlength{\itemsep}{2pt}
+  \item \textbf{Shock position.} The DBM shock angle is within
+        $0.0001^\circ$ of the exact $36.9449^\circ$, and within
+        $0.004^\circ$ of it on every grid.
+  \item \textbf{Behind the shock.} In the plateau, a window in the
+        uniform region behind the shock, the DBM $L_2$ errors are 2.0,
+        3.8 and 2.2 times lower than WIND's in density, temperature and
+        speed $|V|$. WIND's pressure error is 1.37 times lower, because
+        of a small pressure ripple behind the DBM shock. The ripple
+        halves with each grid refinement.
+  \item \textbf{With the shock included.} WIND's $L_2$ errors are 5 to
+        14\% lower. The two shocks are almost the same width in cells
+        (1.91 against 1.88); the DBM shock is 1.22 times wider in feet
+        because WIND's grid is finer at the shock. Where each captured
+        shock sits also matters. If each code's exact shock line is
+        shifted to the offset that minimises its own error, the two
+        codes are within 5\% of each other.
+\end{itemize}
+\vspace{1pt}
+\end{minipage}}
+\end{center}
+
+\clearpage
+\enlargethispage{3\baselineskip}
+{\hypersetup{linkcolor=black}
+\setcounter{tocdepth}{2}
+\tableofcontents}
+\clearpage
+\markboth{Notation}{}
+
+\begin{table}[H]
+\centering
+\caption{Main symbols. Subscripts: $1$ or $\infty$ for the freestream
+(region~1), $2$ for the uniform region behind the shock (region~2).}
+\label{tab:notation}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}p{11.6cm}@{}}
+\toprule
+Symbol & Meaning \\
+\midrule
+\multicolumn{2}{@{}l}{\emph{Flow and test case}} \\
+$\rho$, $\uu$, $T$, $p$, $E$ & Density, velocity, temperature, pressure, total energy per unit volume \\
+$|V| = |\uu|$ & Velocity magnitude \\
+$\gamma$, $b$ & Ratio of specific heats (1.4); degrees of freedom, $b = 2/(\gamma-1) = 5$ \\
+$M_1 = M_\infty$, $M_2$ & Freestream Mach number (2.5); Mach number behind the shock (1.874) \\
+$\theta$ & Wedge half-angle, $15^\circ$; also the angle by which the problem is rotated \\
+$\beta$, $\sigma$ & Shock angle ($36.9449^\circ$); shock angle above the wall in the rotated frame, $\sigma = \beta - \theta$ \\
+\midrule
+\multicolumn{2}{@{}l}{\emph{Kinetic model}} \\
+$f_i$, $\feq$ & Population $i$ ($i = 1,\dots,9$) and its equilibrium \\
+$\ci = (c_{ix}, c_{iy})$ & Particle velocity of population $i$ \\
+$v_1$, $v_2$, $\eta_0$ & KT-D2V9 constants, Kataoka and Tsutahara's published values: axis speed 1, diagonal speed 3, rest-particle internal energy parameter 2 \\
+$A_i$, $B_i$, $D_i$ & Coefficients of the equilibrium (Appendix~\ref{app:eq}) \\
+$\tau$ & Relaxation time, $5\times10^{-6}$ \\
+\midrule
+\multicolumn{2}{@{}l}{\emph{Numerical method}} \\
+$m$, $j$ & Cell indices along and normal to the wall \\
+$\Delta x$, $\Delta y$, $h$ & Cell width and height; effective cell size $h = \sqrt{\Delta x\,\Delta y}$ \\
+$\Delta t$, $n$ (superscript) & Time step; time level \\
+$\alpha$ & Splitting constant, $v_2/\sqrt2 \approx 2.12$, shared by all nine populations \\
+$g_i^{\pm}$ & Right- and left-moving parts of the flux of population $i$ \\
+$q_k$, $\mathrm{IS}_k$, $w_k$ & WENO estimates, smoothness indicators and WENO weights of the three groups of cells, $k = 0, 1, 2$ \\
+$\phi$ & Positivity-limiter factor, $0 \le \phi \le 1$ \\
+\midrule
+\multicolumn{2}{@{}l}{\emph{Error measures}} \\
+$e$ & Relative error at a point, $q/q_{\text{ex}} - 1$, for a compared quantity $q$ \\
+$L_2$, $L_1$, $E_{\max}$ & Area-weighted root-mean-square and mean errors over a region; worst cell \\
+$A_k$ & Area that cell or grid point $k$ stands for in a norm \\
+$n$ & Signed distance normal to the exact shock, positive ahead of it \\
+$r$, $r_{\mathrm{s}}$ & Observed order between two grids; order of the scheme in smooth flow \\
+$\delta = \kappa h$ & Width of a captured shock; $\kappa$ is that width in cells \\
+\bottomrule
+\end{tabular}
+\end{table}
+\clearpage
+
+% ===========================================================================
+\section{Introduction and Related Work}
+\label{sec:intro}
+% ===========================================================================
+
+Conventional CFD solves the Euler or Navier--Stokes equations for
+density, velocity and temperature. Kinetic theory describes the same gas
+differently: by how much of it, at each point, moves with each molecular
+velocity. Its governing equation is the Boltzmann equation. A discrete
+Boltzmann method (DBM) keeps only a small, fixed set of particle
+velocities. The amount of gas moving with one of them is called a
+\emph{population}. Each population travels at its own velocity, while
+the populations in each cell collide, which pulls them toward an
+\emph{equilibrium} set by the local density, velocity and temperature.
+
+The Bhatnagar--Gross--Krook (BGK) model, used here and in most of the
+studies below, treats collision as a simple relaxation toward
+equilibrium over a \emph{relaxation time} $\tau$. Density, velocity and
+temperature are sums over the populations. When $\tau$ is very short,
+these sums obey the Euler equations; this is the \emph{Euler limit}
+(Section~\ref{sec:euler}). When collisions are too rare to
+keep the gas near equilibrium (a large Knudsen number), the gas is
+\emph{rarefied} and the Euler equations no longer hold; some of the
+solvers reviewed below target that regime.
+
+The appeal of the approach is that it splits compressible flow into two
+simple parts. Streaming is linear: every population moves at a constant
+velocity. The nonlinearity is confined to the collision step, which
+involves one cell at a time (shock capturing adds its own nonlinearity,
+as in any scheme). Several groups have built high-order solvers of this
+kind for supersonic flow, and four are close to ours
+(Table~\ref{tab:related}). This report compares a DBM with an exact
+solution and with a conventional CFD code, NASA's WIND~\cite{nparc}.
+Section~\ref{sec:different} explains how our DBM differs from the four
+studies and why.
+
+% ---------------------------------------------------------------------------
+\subsection{Related solvers}
+\label{sec:related}
+% ---------------------------------------------------------------------------
+
+\paragraph{Shirsat, Nayak and Patil (2022)~\cite{shirsat2022}.}
+This is the closest study to ours: it solves the same
+Kataoka--Tsutahara (KT) velocity model~\cite{kt2004}. In two dimensions
+the model has nine velocities, and we call it KT-D2V9. The authors solve
+the discrete-velocity BGK equation by finite differences, with
+fifth-order WENO in space and third-order Runge--Kutta in time, and add
+dissipation terms and artificial viscosity with free parameters to reach
+high Mach numbers. The scheme is tested on shock tubes up to Mach~30 and
+on two-dimensional shock-reflection and step flows up to Mach~10, judged
+mainly by flow features.
+
+\paragraph{Xu, Chen and Cai (2021)~\cite{xu2021}.}
+This is a cell-centred finite-volume DBM for unstructured grids, built
+for large parallel computers. It carries two 13-velocity distributions
+(26 populations per cell), a Roe flux and second-order limited
+reconstruction. On seven benchmarks, from a two-dimensional Riemann
+problem to the ONERA M6 wing, it agrees with published solutions.
+
+\paragraph{Boscheri and Dimarco (2021)~\cite{boscheri2021}.}
+This solver goes toward the full Boltzmann equation: velocity space is a
+Cartesian grid of velocities (1024 per cell in their airfoil runs), and
+the full collision integral is computed with a spectral method. Time
+stepping is implicit--explicit (IMEX) Runge--Kutta, so that the stiff
+collision term does not limit the time step. The schemes are checked
+against direct simulation Monte Carlo (DSMC), the standard particle
+reference for rarefied flow, their order is measured, and they are
+applied to flow around a NACA~0012 airfoil.
+
+\paragraph{Chigullapalli, Venkattraman, Alexeenko and Ivanov
+(2008)~\cite{chig2008}.}
+This study applies finite-volume schemes of first to third order to the
+BGK and ellipsoidal-statistical model equations on a discretized velocity
+space, for non-equilibrium flow over a wide range of Knudsen numbers.
+Normal-shock structure is compared with DSMC, and an unsteady shock tube
+with Navier--Stokes solutions. Higher-order fluxes are found to converge
+faster and so cost less.
+
+\begin{table}[htbp]
+\centering
+\caption{Four related solvers and this work. The main differences are
+the number of particle velocities per cell (second column) and how the
+results are checked (last column).}
+\label{tab:related}
+\small
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{@{}*{5}{>{\raggedright\arraybackslash}p{2.9cm}}@{}}
+\toprule
+Study & Velocity set & Spatial scheme & Target regime & How results are checked \\
+\midrule
+Shirsat et al.~\cite{shirsat2022} (2022)
+  & Kataoka--Tsutahara (same as ours)
+  & Finite difference, WENO5; added dissipation and artificial viscosity
+  & Continuum; up to Mach 10 in 2D
+  & Flow features; shock tubes \\
+Xu et al.~\cite{xu2021} (2021)
+  & Two distributions, $2 \times 13 = 26$
+  & Finite volume, second order; Roe flux
+  & Continuum; complex geometry
+  & Agreement with published solutions \\
+Boscheri \& Dimarco~\cite{boscheri2021} (2021)
+  & Velocity grid, 1024 per cell
+  & Finite volume, CWENO; IMEX time stepping
+  & Rarefied to continuum
+  & DSMC; measured order \\
+Chigullapalli et al.~\cite{chig2008} (2008)
+  & Discretized velocity space
+  & Finite volume, up to WENO3
+  & Rarefied, non-equilibrium
+  & DSMC; Navier--Stokes \\
+\midrule
+This work
+  & KT-D2V9, 9 velocities
+  & Finite volume, WENO5-Z with shared weights; one dissipation constant
+  & Continuum (Euler limit)
+  & Exact solution and WIND on matched grids, four grids \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ---------------------------------------------------------------------------
+\subsection{What is different here, and why}
+\label{sec:different}
+% ---------------------------------------------------------------------------
+
+The four studies show what high-order kinetic solvers can do across a
+wide range of problems. This report asks a narrower question: on a
+problem whose exact answer is known, how does a DBM with the smallest
+practical velocity set compare, number for number, with a conventional
+CFD code? That question shapes six choices.
+
+\begin{enumerate}
+\item \textbf{Nine velocities and one distribution.}
+Rarefied flow can be far from equilibrium, so Boscheri and Dimarco and
+Chigullapalli et al.\ discretize the whole velocity space; Xu et al.\ use
+two distributions. Our flow is in the Euler limit, where density,
+momentum and energy (the low-order \emph{moments} of the populations)
+describe it fully. KT-D2V9 then needs only one distribution of nine
+velocities. An internal energy carried by the rest particle sets the
+ratio of specific heats, so no second distribution is needed, and the
+equilibrium reproduces the Euler moments exactly. Each population is a
+full copy of the flow field, so storing and moving nine of them, instead
+of hundreds or thousands, keeps the cost close to that of a conventional
+solver (Section~\ref{sec:kinetic}).
+
+\item \textbf{Finite volume, like WIND.}
+Shirsat et al.\ use finite differences. We use finite volume mainly
+because WIND does, so with matched grids the comparison measures how
+each code moves and reconstructs the flow. The form also conserves mass,
+momentum and energy cell by cell and puts the wedge face on a cell face
+(Section~\ref{sec:grids}).
+
+\item \textbf{One dissipation constant, and no added viscosity.}
+The face flux is a Lax--Friedrichs split with one constant $\alpha$,
+shared by all nine populations and fixed by the velocity set. Upwinding
+each population separately is unstable with the KT equilibrium in this
+flow (Section~\ref{sec:split}). Shirsat et al.\ add dissipation terms and
+artificial viscosity with free parameters; we add none. The model's own
+$O(\tau)$ terms, partly anti-diffusive for this equilibrium
+(Section~\ref{sec:euler}), are negligible because $\tau$ is small. The
+model constants are Kataoka and Tsutahara's published
+values~\cite{kt2004} (Section~\ref{sec:velmodel}). Nothing is tuned to
+the test case, so the reported errors belong to the scheme itself.
+
+\item \textbf{WENO weights shared across populations, then frozen.}
+If each population is reconstructed on its own, the nine can disagree
+near a shock about where the jump is, and the shock never settles. Our
+fifth-order weighted essentially non-oscillatory reconstruction,
+WENO-Z~\cite{borges2008}, computes one set of WENO weights per face and
+direction of motion from all nine populations together. The weights are
+frozen once the shock stops moving, after two \emph{flow-throughs}
+(times for the freestream to cross the domain). The residual (the mean
+of $|\partial\rho/\partial t|$) then falls to round-off, and no start-up
+transient is left in the errors (Section~\ref{sec:weno}).
+
+\item \textbf{Exact collision with explicit time stepping.}
+Boscheri and Dimarco need IMEX time stepping because the collision term
+is stiff. Under BGK, collision conserves mass, momentum and energy, so
+the equilibrium is fixed during a collision and the collision can be
+solved exactly. An explicit third-order strong-stability-preserving Runge--Kutta
+scheme (SSP-RK3) then stays stable with time steps
+many times longer than $\tau$ (Section~\ref{sec:collide}).
+
+\item \textbf{Measured against an exact answer and a production code.}
+Flow features, published solutions and DSMC show that a solver gets the
+physics right, but not how large its error is compared with standard
+CFD. We measure the DBM and WIND against the exact solution of NASA's
+Mach~2.5 wedge~\cite{nparc} on four matched grids; to our knowledge none
+of the four studies compares a DBM with an established Euler code in
+this way. The Key results box at the front summarises the outcome, and
+Section~\ref{sec:results} gives it in full.
+\end{enumerate}
+
+\paragraph{What each choice gains and costs.}
+Table~\ref{tab:proscons} lists what each choice gains and costs, against
+WIND and against the solvers of Table~\ref{tab:related}. There are three
+main costs. With the published constants the flow velocity along the
+wall, $2.86$, exceeds every particle's velocity in that direction, at
+most $2.12$, so the equilibrium has large negative populations. The dissipation constant
+$\alpha$ is below
+the fastest wave speed. And the model's own kinetic physics plays no
+part in the result: the solver computes Euler flow, as WIND does.
+
+\begin{table}[htbp]
+\centering
+\caption{Gains and costs of the choices of Section~\ref{sec:different},
+compared with WIND and with the solvers of Table~\ref{tab:related}.}
+\label{tab:proscons}
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{3.1cm}>{\raggedright\arraybackslash}p{5.9cm}>{\raggedright\arraybackslash}p{6.3cm}@{}}
+\toprule
+Choice & Gain & Cost \\
+\midrule
+Nine velocities, one distribution
+  & Nine populations per cell, against 26 for Xu et al.\ and 1024 for
+    Boscheri and Dimarco; storage and work stay close to a conventional
+    solver's.
+  & Euler flow only: no rarefied or non-equilibrium physics, which
+    Boscheri and Dimarco and Chigullapalli et al.\ can model. Nine
+    populations per cell is still more than WIND's four flow
+    variables. \\
+Published constants $(v_1, v_2, \eta_0) = (1, 3, 2)$
+  & Nothing is chosen for this flow; the model is used as published.
+  & The flow velocity along the wall exceeds every particle's
+    ($|u_x| = 2.86 > 2.12$), so the equilibrium has populations down to
+    $-2.48\rho$ and is not a physical (Maxwellian) distribution
+    (Section~\ref{sec:equil}). The constants also fix $\alpha$ (next
+    row). \\
+One shared $\alpha$, no added viscosity
+  & No free parameters, unlike the added dissipation of Shirsat et al.
+    Stable, where per-population upwinding fails with this equilibrium
+    (Section~\ref{sec:split}).
+  & $\alpha = 2.12$ is below the fastest wave speed, $|u_x| + a = 4.04$,
+    so the first-order flux is not guaranteed to keep $\rho$ and $p$
+    positive; the solver must check it. It is the likeliest cause, not
+    tested, of the pressure ripple behind the shock
+    (Section~\ref{sec:plateau}). \\
+Shared WENO weights, frozen after two flow-throughs
+  & The shock settles, and the residual falls to round-off on every
+    grid.
+  & The steady state depends slightly on when the weights are frozen
+    (Appendix~\ref{app:dev}). \\
+Exact collision, explicit time stepping
+  & The time step is set by the particle speeds and the grid, not by
+    $\tau$; no IMEX scheme as in Boscheri and Dimarco.
+  & With $\Delta t > 50\tau$, $\tau$ has no practical effect, and the
+    shock width is numerical (Section~\ref{sec:euler}). \\
+Uniform grid in a rotated frame
+  & Simple. The wedge face lies on cell faces, and each grid matches a
+    WIND grid.
+  & Not body-fitted like WIND's grids or unstructured like Xu et al.'s;
+    it works here because the wedge face is straight. \\
+A kinetic solver for an Euler problem
+  & No Riemann solver or flux Jacobian: each population is carried at a
+    fixed speed, and the Euler fluxes come out as sums over the
+    populations.
+  & In the Euler limit it solves the same equations as WIND, so the
+    model's kinetic physics adds nothing for this problem. Because
+    $f_i = \feq$ at the start of every stage, its update of $\rho$,
+    $\rho\uu$ and $E$ is a Lax--Friedrichs split WENO scheme for the
+    Euler equations, with weights computed from the populations
+    (Section~\ref{sec:split}). \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Section~\ref{sec:exact} gives the exact solution and the WIND reference.
+Sections~\ref{sec:kinetic} to~\ref{sec:method} follow the order in which
+the solver runs: the kinetic model, the problem setup and grids, and the
+numerical method. Section~\ref{sec:errors} defines the error measures and
+Section~\ref{sec:results} gives the results.
+Appendices~\ref{app:shockrel}--\ref{app:tables} hold the derivations,
+formulas, grid-matching details, development checks and full tables.
+Table~\ref{tab:notation} lists the main symbols.
+
+
+% ===========================================================================
+\section{Test Case and Exact Solution}
+\label{sec:exact}
+% ===========================================================================
+
+The test case is NASA's NPARC supersonic wedge~\cite{nparc}
+(Fig.~\ref{fig:setup}a): inviscid flow of air ($\gamma = 1.4$) at
+$M_1 = 2.5$ over a wedge with a half-angle of $\theta = 15^\circ$. It was
+chosen because the answer is known exactly everywhere. A straight shock
+attaches at the tip. Ahead of it is region~1, the undisturbed freestream
+(subscript $1$, written $\infty$ from Section~\ref{sec:kinetic} on).
+Behind it is region~2, where the flow is uniform and runs parallel to
+the wedge face. So every cell of a solution can be checked against a
+known value.
+
+\subsection{Shock angle and region-2 state}
+
+The shock angle $\beta$ follows from the $\theta$--$\beta$--$M$
+relation~\cite{anderson} (derived in Appendix~\ref{app:shockrel}):
+\begin{equation}
+  \tan\theta = 2\cot\beta\,
+     \frac{M_1^2\sin^2\beta - 1}{M_1^2\left(\gamma + \cos 2\beta\right) + 2} .
+  \label{eq:tbm}
+\end{equation}
+For a given $\theta$ and $M_1$ this equation has two solutions for
+$\beta$. Both satisfy conservation of mass, momentum and energy across
+the shock, and both can occur in a real flow~\cite{anderson}. The names
+``weak'' and ``strong'' only tell the two roots apart. They do not
+measure the size of the jump: by that measure this shock is moderate,
+with a normal Mach number of about $1.50$.
+\begin{itemize}
+  \item The \emph{weak shock} has the smaller angle. It turns the flow
+    with a moderate compression, and the flow behind it is usually still
+    supersonic. Here $\beta = 36.945^\circ$, $p_2/p_1 = 2.47$ and
+    $M_2 = 1.874$.
+  \item The \emph{strong shock} has the larger angle and is close to a
+    normal shock. Its jump is much larger, and the flow behind it is
+    subsonic. Here $\beta \approx 83.1^\circ$, $p_2/p_1 \approx 7.0$ and
+    $M_2 \approx 0.55$.
+\end{itemize}
+
+\paragraph{Which shock occurs.}
+The conditions downstream decide~\cite{anderson}. The strong shock needs
+a high pressure behind it, held there by something downstream, for
+example a back pressure imposed at the exit of a duct. When nothing
+downstream raises the pressure, the weak shock occurs. NASA's case is
+of this kind: a wedge in open supersonic flow. Our boundary
+conditions pose the same problem (Section~\ref{sec:bc}): fixed
+supersonic freestream where the flow enters, a slip wall on the wedge
+face, and a supersonic outflow whose ghost cells copy the last column of
+cells, so no back pressure is imposed. Under these conditions the weak
+shock is the solution.
+
+Every exact value in this report is therefore the weak solution,
+$\beta = 36.945^\circ$. The solver finds it from Eq.~\eqref{eq:tbm} by
+searching only between the Mach angle, $23.58^\circ$, and the angle of
+largest deflection, $64.78^\circ$; the weak root always lies in this
+range and the strong root above it (Appendix~\ref{app:shockrel}).
+
+The computed flows confirm this choice. The flow computation does not use
+the shock angle: every run starts from the freestream, and the shock forms by
+itself (Section~\ref{sec:init}). Its fitted angle is $36.947^\circ$,
+$36.948^\circ$, $36.944^\circ$ and $36.945^\circ$ on grids A to D, and
+WIND's shock lies within a quarter of a cell of the same line
+(Section~\ref{sec:shock}). The flow
+behind the shock stays supersonic: in the plateau of
+Section~\ref{sec:plateau} the mean DBM Mach number is within $0.003$ of
+$M_2 = 1.874$ on every grid, and the smallest Mach number anywhere in
+the DBM solution is $1.82$. A strong shock would stand at about
+$83^\circ$ with subsonic flow behind it. Simulating it would need an
+outflow that imposes a high back pressure, which is outside this study.
+
+With $\beta$ known, the region-2 state follows from the normal-shock
+relations~\cite{anderson} applied to the normal Mach number
+$M_{n1} = M_1\sin\beta \approx 1.50$, because only the velocity
+component normal to the shock changes across it
+(Table~\ref{tab:exact}).
+
+\begin{table}[htbp]
+\centering
+\caption{Exact flow in region~2 (behind the shock) for $M_1 = 2.5$,
+$\theta = 15^\circ$ and $\gamma = 1.4$. Ratios are relative to the
+freestream. The speed $U_2$ is in the units of
+Section~\ref{sec:nondim}, in which the freestream speed is
+$U_\infty \approx 2.958$. Every error in this report is measured against
+these values.}
+\label{tab:exact}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{@{}lc@{}}
+\toprule
+Quantity & Exact value \\
+\midrule
+Shock angle $\beta$           & $36.9449^\circ$ \\
+Mach number $M_2$             & $1.873526$ \\
+Pressure ratio $p_2/p_1$      & $2.467500$ \\
+Density ratio $\rho_2/\rho_1$ & $1.866549$ \\
+Temperature ratio $T_2/T_1$   & $1.321959$ \\
+Speed $U_2 = M_2\sqrt{\gamma T_2}$ & $2.549$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Reference solutions from WIND}
+\label{sec:wind}
+
+NASA's archive also provides solutions from WIND~\cite{nparc}, the NPARC
+Alliance's general-purpose finite-volume flow code, on four grids, A to D.
+For this case WIND was run as an inviscid (Euler) solver with a
+second-order TVD upwind scheme, using local time stepping at a CFL number
+of 5 to reach a steady state. These are numerical results, not
+experimental data, but they show what a conventional second-order CFD
+code achieves on this problem. WIND's grids are body-fitted and store
+the solution at the grid points. Each of our grids is built to match the
+WIND grid with the same letter (Section~\ref{sec:grids}), and both
+solutions are measured against the exact solution with the same error
+measures.
+
+% ===========================================================================
+\section{Kinetic Model}
+\label{sec:kinetic}
+% ===========================================================================
+
+This section defines the equation the DBM solver discretizes: nine
+particle populations that stream at fixed velocities and relax toward an
+equilibrium, chosen so that their sums obey the Euler equations.
+Section~\ref{sec:method} then discretizes this equation in space and
+time.
+
+\subsection{Units}
+\label{sec:nondim}
+
+All quantities in the solver are dimensionless. Density, pressure and
+temperature are divided by their freestream values, so
+$\rho_\infty = p_\infty = T_\infty = 1$. Velocities, including the
+particle speeds $v_1$ and $v_2$ below, are divided by $\sqrt{R T_\infty}$.
+The gas constant is $R = 1$, so the equation of state is $p = \rho T$,
+the freestream speed of sound is $a_\infty = \sqrt{\gamma} \approx 1.18$
+and the freestream speed is $U_\infty = M_\infty\sqrt{\gamma} \approx
+2.958$. Lengths stay in feet, to match NASA's grids, so time (including
+$\tau$ and $\Delta t$) is measured in units of 1~ft$/\sqrt{R T_\infty}$.
+
+\subsection{Velocity model}
+\label{sec:velmodel}
+
+The solver uses the KT-D2V9 velocity model (two dimensions, nine
+velocities) of Kataoka and Tsutahara~\cite{kt2004}. The standard lattice
+Boltzmann model, D2Q9, is limited to nearly incompressible,
+constant-temperature flow. The KT model carries a full energy equation
+and allows any ratio of specific heats, so it can represent shocks in a
+gas like air.
+
+The gas moves with only nine fixed velocities $\ci$ in three groups: one
+particle at rest, four along the grid axes at speed $v_1$, and four along
+the diagonals at speed $v_2$ (Fig.~\ref{fig:d2v9},
+Table~\ref{tab:d2v9}). The amount of gas moving with velocity $\ci$ at a
+point is called a \emph{population}, $f_i(\mathbf{x},t)$, so every cell
+holds nine populations.
+
+Unlike the lattice Boltzmann method, the particle speeds are not tied to
+the grid. In lattice Boltzmann each population jumps exactly one cell
+per time step, so streaming is a shift in memory. Here $v_1 = 1$ and
+$v_2 = 3$ are ordinary speeds: a population moves only a fraction of a
+cell per step, and streaming is discretized like any advection equation.
+This is why the method is a discrete Boltzmann method rather than a
+lattice Boltzmann method. Kataoka and Tsutahara also solve their model
+by finite differences in this way, although they call it a lattice
+Boltzmann model.
+
+A gas whose particles move only in the $x$--$y$ plane stores energy in
+just its two velocity components. With $b$ degrees of freedom the ratio
+of specific heats is $\gamma = 1 + 2/b$, so $b = 2$ gives $\gamma = 2$,
+not air's $1.4$. Air needs
+\begin{equation}
+  b = \frac{2}{\gamma - 1} = 5, \qquad \gamma = 1.4 .
+\end{equation}
+The KT model supplies the three missing degrees of freedom with an
+internal energy $\eta_0^2/2$ that only the rest particle carries. The
+equilibrium (Section~\ref{sec:equil}) places a fraction
+$(b-2)\,T/\eta_0^2$ of the gas on the rest particle, so that this internal
+energy accounts for the missing three.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=1.1,
+    vec/.style={-{Stealth[length=7pt]}, line width=1.1pt},
+    lab/.style={font=\small}]
+  % reference circles of radius v1 and v2
+  \draw[gray!45, dashed] (0,0) circle (1);
+  \draw[gray!45, dashed] (0,0) circle (3);
+  % axes
+  \draw[gray!60, -{Stealth[length=5pt]}] (-3.6,0) -- (3.7,0)
+        node[right, lab, black] {$c_x$};
+  \draw[gray!60, -{Stealth[length=5pt]}] (0,-3.6) -- (0,3.7)
+        node[above, lab, black] {$c_y$};
+  % diagonal particles, speed v2 = 3
+  \foreach \x/\y/\n/\pos in {-2.121/-2.121/6/below left,
+                              2.121/-2.121/7/below right,
+                              2.121/2.121/8/above right,
+                             -2.121/2.121/9/above left}
+    {\draw[vec, black!70] (0,0) -- (\x,\y);
+     \node[lab, \pos] at (\x,\y) {$\mathbf{c}_{\n}$};}
+  % axis particles, speed v1 = 1
+  \foreach \x/\y/\n/\pos in {-1/0/2/above left,
+                              0/-1/3/below right,
+                              1/0/4/above right,
+                              0/1/5/above right}
+    {\draw[vec, blue!70!black] (0,0) -- (\x,\y);
+     \node[lab, \pos, blue!70!black] at (\x,\y) {$\mathbf{c}_{\n}$};}
+  % rest particle
+  \fill[red!75!black] (0,0) circle (5pt);
+  \draw[red!75!black, thin] (-0.075,0.075) -- (-0.625,0.5);
+  \node[lab, red!75!black, left] at (-0.625,0.5) {$\mathbf{c}_1$};
+  % radius labels
+  \node[lab, gray!80!black] at (1.475,-0.475) {$v_1 = 1$};
+  \node[lab, gray!80!black] at (3.55,-1.25) {$v_2 = 3$};
+\end{tikzpicture}
+\caption{The KT-D2V9 velocity set, numbered as in the solver: the rest
+particle $\mathbf{c}_1$ (red), four axis particles
+$\mathbf{c}_2$--$\mathbf{c}_5$ at speed $v_1 = 1$ (blue) and four
+diagonal particles $\mathbf{c}_6$--$\mathbf{c}_9$ at speed $v_2 = 3$
+(black).}
+\label{fig:d2v9}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\caption{Particle velocities and internal-energy parameters $\eta_i$ of
+         the KT-D2V9 model; $c_d = v_2/\sqrt{2} \approx 2.12$. Particle $i$
+         carries internal energy $\eta_i^2/2$; only the rest particle has
+         one.}
+\label{tab:d2v9}
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Group & $i$ & $\ci$ & Speed $|\ci|$ & $\eta_i$ \\
+\midrule
+Rest     & 1    & $(0,\,0)$                                 & $0$       & $\eta_1 = \eta_0 = 2$ \\
+Axis     & 2--5 & $(-v_1,0),\ (0,-v_1),\ (v_1,0),\ (0,v_1)$ & $v_1 = 1$ & $0$ \\
+Diagonal & 6--9 & $(-c_d,-c_d),\ (c_d,-c_d),\ (c_d,c_d),\ (-c_d,c_d)$ & $v_2 = 3$ & $0$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The constants $v_1 = 1$, $v_2 = 3$ and $\eta_0 = 2$ are the values
+Kataoka and Tsutahara use in their numerical examples~\cite{kt2004}.
+Their examples are all subsonic, so this Mach~2.5 flow lies outside them
+(Appendix~\ref{app:eq}).
+Only the model is theirs; the relaxation time, the time step and the
+numerical scheme are this study's own. The
+constants do not affect the moment conditions of
+Section~\ref{sec:equil}. They set how large and how negative the
+equilibrium populations are, and $v_2$ sets the largest particle velocity
+component, which fixes the time step and the dissipation of the flux
+split (Section~\ref{sec:split}).
+
+\subsection{Governing equation}
+\label{sec:bgk}
+
+Each population follows the discrete Boltzmann equation with the
+Bhatnagar--Gross--Krook (BGK) collision model:
+\begin{equation}
+  \frac{\partial f_i}{\partial t} + \ci \cdot \nabla f_i
+  = -\frac{f_i - \feq}{\tau}, \qquad i = 1,\dots,9 .
+  \label{eq:bgk}
+\end{equation}
+The left side is \emph{streaming}: it carries each population across the
+grid at its own fixed velocity, like a simple advection equation. The
+right side is \emph{collision}: it pulls each population toward its
+equilibrium value $\feq$ over a relaxation time $\tau$. The equilibrium
+is computed from the density, velocity and temperature of the nine
+populations in the same cell, and this is what couples the nine
+equations.
+
+A small $\tau$ means fast collisions, which keep the populations close to
+equilibrium. We use $\tau = 5\times10^{-6}$, far shorter than the time
+step; Section~\ref{sec:euler} explains why this matters.
+
+\subsection{Macroscopic variables}
+\label{sec:macro}
+
+Density, momentum and total energy per unit volume are sums over the
+nine populations. Particle $i$ carries energy $(|\ci|^2 + \eta_i^2)/2$:
+its kinetic energy plus its internal energy. Setting the energy sum equal
+to $\tfrac{\rho}{2}(bT + |\uu|^2)$ defines the temperature $T$, and the
+pressure follows from $p = \rho T$:
+\begin{align}
+  \rho      &= \sum_{i=1}^{9} f_i, \\
+  \rho\,\uu &= \sum_{i=1}^{9} f_i\,\ci, \\
+  E         &= \sum_{i=1}^{9} f_i\,\frac{|\ci|^2 + \eta_i^2}{2}
+             = \frac{\rho}{2}\left(bT + |\uu|^2\right), \\
+  p         &= \rho T .
+\end{align}
+
+\subsection{Equilibrium}
+\label{sec:equil}
+
+The KT equilibrium is a quadratic function of the flow velocity,
+\begin{equation}
+  \feq = \rho\left[A_i + B_i\,(\uu\cdot\ci) + D_i\,(\uu\cdot\ci)^2\right],
+  \label{eq:feq}
+\end{equation}
+where $A_i$ and $B_i$ depend on $T$ and $|\uu|^2$, and $D_i$ is a
+constant. Appendix~\ref{app:eq} lists them for this velocity set
+(Ref.~\cite{kt2004}, Eqs.~23--24).
+
+The coefficients are chosen so that the sums of the equilibrium
+reproduce exactly the quantities in the Euler equations. Such a sum,
+weighted by powers of the particle velocity, is called a \emph{moment}.
+The equilibrium must have these nine moments:
+\begin{align}
+  \sum_i \feq &= \rho
+     && \text{mass (1)}, \label{eq:m0}\\
+  \sum_i \feq\, \ci &= \rho\uu
+     && \text{momentum (2)}, \\
+  \sum_i \feq\, \ci\ci &= \rho T\,\mathbf{I} + \rho\uu\uu
+     && \text{momentum flux (3)}, \\
+  \sum_i \feq\, \frac{|\ci|^2 + \eta_i^2}{2}
+     &= \frac{\rho}{2}\left(bT + |\uu|^2\right) = E
+     && \text{energy (1)}, \\
+  \sum_i \feq\, \frac{|\ci|^2 + \eta_i^2}{2}\, \ci
+     &= \frac{\rho\uu}{2}\left[(b+2)T + |\uu|^2\right] = (E + p)\,\uu
+     && \text{energy flux (2)}. \label{eq:m4}
+\end{align}
+The numbers in brackets count independent components; the momentum flux
+$\ci\ci$ is a symmetric $2\times2$ tensor ($xx$, $xy$, $yy$). That makes
+nine conditions, one per velocity. The solver checks all nine at
+startup.
+
+Unlike a Maxwellian, this polynomial equilibrium is not a positive
+function. At rest with $T = 1$ all nine populations are positive (the
+smallest is $0.008\rho$), but in this flow many are not. The nine
+particle velocities all lie in the square $|c_x|, |c_y| \le v_2/\sqrt2
+= 2.12$. In the solver's frame (Section~\ref{sec:setup}) the freestream
+has $u_x = 2.86$ and the flow behind the shock $u_x = 2.55$, both
+outside it. The populations sum to $\rho$ and their first moment is
+$\rho\uu$, so if all were positive, $\uu$ would be an average of the
+$\ci$ and lie inside the square. A flow velocity outside the square
+therefore needs negative populations. In the freestream the most
+negative is $-2.48\rho$ and the negative ones add up to $-4.91\rho$;
+behind the shock the most negative is $-1.91\rho$. The moments are still
+exact, so the Euler equations still hold. The negative populations do
+matter for the numerical flux: they make per-population upwinding
+unstable here, which is why the solver splits all nine populations with
+one speed (Section~\ref{sec:split}).
+
+\subsection{Euler limit}
+\label{sec:euler}
+
+\paragraph{What the term means.}
+The relaxation time $\tau$ measures how quickly collisions pull the
+populations back to equilibrium. The \emph{Euler limit} is the limit
+$\tau \to 0$: collisions are so fast compared with every change the flow
+makes that the populations stay at their local equilibrium. At
+equilibrium the momentum and energy fluxes are exactly the inviscid ones,
+$p\,\mathbf{I} + \rho\uu\uu$ and $(E + p)\,\uu$, with no viscous stress
+and no heat flux. The density, velocity and temperature therefore
+obey the Euler equations of inviscid compressible flow, the same
+equations WIND solves for this case. The three regimes are:
+\begin{itemize}
+  \item $\tau \to 0$ (the Euler limit): the populations are at
+    equilibrium, and the flow is inviscid. This report works here.
+  \item small but finite $\tau$: the populations depart slightly from
+    equilibrium, and correction terms of order $\tau$ appear (see the end
+    of the derivation below).
+  \item large $\tau$ (a large Knudsen number): collisions are too rare,
+    the populations stay far from equilibrium, and the gas is rarefied.
+    The Euler and Navier--Stokes equations no longer hold. This is the
+    regime of the solvers in Section~\ref{sec:related} that use hundreds
+    of velocities.
+\end{itemize}
+
+\paragraph{Derivation.}
+The flow variables of Section~\ref{sec:macro} obey the Euler equations. This
+follows from Eq.~\eqref{eq:bgk} in two steps.
+\begin{enumerate}
+  \item Multiply Eq.~\eqref{eq:bgk} by $1$, $\ci$ and
+    $(|\ci|^2 + \eta_i^2)/2$ and sum over $i$. The collision term drops
+    out, because $\feq$ has the same density, momentum and energy as
+    $f_i$: collision conserves mass, momentum and energy.
+  \item The streaming terms leave sums of $f_i\,\ci\ci$ and
+    $f_i\,\ci\,(|\ci|^2+\eta_i^2)/2$. When $\tau$ is small and the flow
+    is smooth, $f_i$ differs from $\feq$ only by terms of order $\tau$. To leading order these
+    sums are therefore the momentum-flux and energy-flux moments of
+    Eqs.~\eqref{eq:m0}--\eqref{eq:m4}.
+\end{enumerate}
+This gives
+\begin{align}
+  \frac{\partial \rho}{\partial t} + \nabla\cdot(\rho\uu) &= 0, \\
+  \frac{\partial (\rho\uu)}{\partial t}
+     + \nabla\cdot\left(\rho\uu\uu + p\,\mathbf{I}\right) &= 0, \\
+  \frac{\partial E}{\partial t}
+     + \nabla\cdot\left[(E + p)\,\uu\right]               &= 0 ,
+\end{align}
+with $p = \rho T$ and $E$ as in Section~\ref{sec:macro}.
+
+The terms dropped in step 2 are proportional to $\tau$. For a Maxwellian
+equilibrium they would be the viscous and heat-conduction terms of the
+Navier--Stokes equations. For the KT-D2V9 equilibrium they are
+not~\cite{kt2004}, and at these Mach numbers part of their dissipation
+is negative (anti-diffusive), so a larger $\tau$ can make the solution worse instead of
+more viscous. The model is therefore used only in its Euler limit, with
+$\tau$ far shorter than any time or length the solver resolves. The next
+paragraph shows that this holds on every grid.
+
+\paragraph{How we know the solver is in this limit.}
+The evidence is a comparison of scales. It does not come from
+conservation, which cannot show it (see below).
+\begin{itemize}
+  \item \emph{Time.} The relaxation time is $\tau = 5\times10^{-6}$.
+    The time step is $2.64\times10^{-4}$ on grid D and
+    $1.70\times10^{-3}$ on grid A, about $53\,\tau$ and $339\,\tau$.
+    Each collision multiplies $f_i - \feq$ by $e^{-\Delta t/\tau}$, at
+    most $e^{-52.7} \approx 1\times10^{-23}$
+    (Section~\ref{sec:collide}). After every stage the populations are
+    at equilibrium to round-off.
+  \item \emph{Length.} In a time $\tau$ the fastest particle, with speed
+    $v_2 = 3$, moves $\tau v_2 = 1.5\times10^{-5}$~ft. This plays the
+    part of a mean free path. Divided by the smaller cell side it gives
+    a Knudsen-type number, $\tau v_2/\Delta y$: $5.7\times10^{-3}$ on
+    grid D and $8.9\times10^{-4}$ on grid A. Divided by the width of the
+    captured shock on grid D, $0.00465$~ft (10--90\% rise of pressure,
+    Section~\ref{sec:shock}), it is $3.2\times10^{-3}$. Divided by the
+    length of the wedge, 1~ft, it is $1.5\times10^{-5}$.
+\end{itemize}
+So $\tau$ is far below every time and length the solver resolves, by a
+factor of at least 50 in time and 170 in length. This is what places
+the solver in the Euler limit.
+
+\paragraph{Shocks and the Euler limit.}
+A real shock has an internal structure a few mean free paths thick, and
+inside it the gas is far from equilibrium. The Euler equations do not
+resolve this structure. They treat the shock as a discontinuity, and
+conservation of mass, momentum and energy across it fixes the jump: the
+Rankine--Hugoniot relations of Appendix~\ref{app:shockrel}. Written as
+integrals over a control volume, the Euler equations still hold across
+the jump, although their derivatives do not exist there. This is the
+\emph{weak form} of the Euler equations (``weak'' here is unrelated to
+the weak shock of Section~\ref{sec:exact}; both roots are weak-form
+solutions). Kataoka and Tsutahara address flows with shocks directly.
+They note that kinetic theory gives a shock a width of the order of the
+Knudsen number, and they show that where shocks appear the model's flow
+variables ``satisfy the weak form of the Euler
+equations''~\cite{kt2004} as $\tau \to 0$. Their result covers schemes
+that follow the kinetic equation, with a time step below $\tau$
+(Appendix~\ref{app:eq}). Ours takes $\Delta t > 50\,\tau$, so we use a
+simpler argument. After every collision $f_i = \feq$, so the update of
+$\rho$, $\rho\uu$ and $E$ is a conservative scheme for the Euler
+equations (Section~\ref{sec:split}). If such a scheme converges, its
+limit is a weak solution and satisfies the jump conditions (the
+Lax--Wendroff theorem~\cite{laxwendroff}). The computed shock angles
+(Section~\ref{sec:results}) agree with this.
+
+So the Euler limit does not contradict the non-equilibrium inside a real
+shock. It replaces the shock structure by its conservation jump. The
+exact oblique-shock solution and WIND are weak-form Euler solutions too.
+The DBM is compared with them on what all three describe: the jump, the
+shock position and angle, and the smooth flow on each side. It is not
+compared on the inside of the shock, and this report makes no claim
+about the real shock's internal non-equilibrium.
+
+\paragraph{The captured shock is numerical.}
+The DBM shock is spread over a few cells. Its width is set by the
+numerical dissipation of the flux split and the reconstruction
+(Section~\ref{sec:method}). It is not a kinetic shock structure: the
+model's kinetic length, $\tau v_2 = 1.5\times10^{-5}$~ft, is about 300
+times smaller than the captured shock on grid D. Inside the
+captured shock the populations are at equilibrium after every collision,
+as they are everywhere else. Its profile therefore carries no
+information about the non-equilibrium inside a real shock.
+
+\paragraph{What the flow variables cannot show.}
+Write each population as $f_i = \feq + f_i^{\mathrm{neq}}$. The
+equilibrium carries all of the density, momentum and energy, so the
+non-equilibrium part $f_i^{\mathrm{neq}}$ adds exactly zero to each of
+them. Checks of conservation, and comparisons of $\rho$, $\uu$ and $T$
+with the exact solution, therefore cannot show how far the populations
+are from equilibrium. They show only that the sums are right. Our claim
+that the solver is in the Euler limit rests on the scales above, not on
+these checks.
+
+In this scheme the departure from equilibrium exists only within a stage.
+During each stage, streaming brings in populations from the neighbouring
+cells, and the populations in a cell are no longer the equilibrium of
+the new $\rho$, $\uu$ and $T$. The size of this departure is set by the time step and the
+grid, so it is numerical in origin; $\tau$ plays no part in it. The
+collision at the end of the stage then removes it to round-off. It
+should be largest at the shock, where the populations change fastest.
+This report does not measure it. A direct measure would be
+$\sum_i |f_i - \feq| / \sum_i |\feq|$, evaluated before collision.
+
+\paragraph{Equilibrium here is not a Maxwellian.}
+In this report ``equilibrium'' means the KT polynomial equilibrium of
+Eq.~\eqref{eq:feq}, built only to have the right Euler moments. In this
+flow it has large negative populations (Section~\ref{sec:equil}), so it
+is not a physical Maxwellian. ``At equilibrium'' means only that the
+populations have the KT form for the local $\rho$, $\uu$ and $T$.
+
+% ===========================================================================
+\section{Problem Setup}
+\label{sec:setup}
+% ===========================================================================
+
+\subsection{Change of variables: the rotated frame}
+
+The problem of Section~\ref{sec:exact} is posed in NASA's frame
+(Fig.~\ref{fig:setup}a): $x$ along the freestream, $y$ upward, and the
+wedge tip at the origin. The DBM solver uses a uniform Cartesian grid, and
+the KT-D2V9 particle velocities point along its axes and diagonals. A grid
+laid over NASA's frame would cut the wedge face diagonally, leaving a
+staircase of partial cells along the wall, and no particle velocity would
+be normal to the wall. The whole problem is therefore rotated $15^\circ$
+clockwise (Fig.~\ref{fig:setup}b). The wedge face then lies along a grid
+line, and the wall can be made by mirroring the populations (Section~\ref{sec:bc}). A point $(x, y)$ and a velocity $(u, v)$ in
+NASA's frame become
+\begin{align}
+  x_r &= x\cos\theta + y\sin\theta, & u_r &= u\cos\theta + v\sin\theta, \\
+  y_r &= -x\sin\theta + y\cos\theta, & v_r &= -u\sin\theta + v\cos\theta,
+\end{align}
+with $\theta = 15^\circ$. The inverse rotation, by $-\theta$, takes
+results back to NASA's frame.
+
+In the rotated frame the wedge face $y = x\tan\theta$ becomes the line
+$y_r = 0$, the bottom edge of the grid. The freestream $(U_\infty, 0)$
+becomes $\uu_\infty = (U_\infty\cos\theta,\,-U_\infty\sin\theta) \approx
+(2.857,\,-0.766)$, pointing $15^\circ$ below the $x$ axis. The shock lies
+at the angle $\sigma = \beta - \theta = 21.94^\circ$ above the wall.
+Pressure, density, temperature and Mach number do not depend on the
+frame, so they compare with NASA's results directly; only positions and
+velocity components are rotated back. The solid wedge lies below
+$y_r = 0$, outside the grid, and acts on the flow only through the wall
+boundary condition. From here on the subscript $r$ is dropped: $x$ and $y$
+mean the rotated frame.
+
+\begin{figure}[htbp]
+\centering
+\begin{minipage}[b]{0.49\textwidth}
+\centering
+\begin{tikzpicture}[scale=5.0, >={Stealth[length=5pt]},
+                    lab/.style={font=\footnotesize}]
+  % wedge (solid)
+  \fill[gray!30] (0,0) -- (1,0) -- (1,{tan(15)}) -- cycle;
+  \draw[thick] (0,0) -- (1,{tan(15)});
+  \draw[gray, dashed] (-0.25,0) -- (1,0);
+  \node[lab] at (0.78,0.07) {wedge};
+  % shock
+  \draw[very thick, red!70!black] (0,0) -- (0.8,{0.8*tan(36.945)})
+        node[above, lab] {shock};
+  % freestream
+  \foreach \y in {0.12,0.32,0.52}
+    \draw[->, thick, blue!70!black] (-0.25,\y) -- (-0.07,\y);
+  \node[lab, blue!70!black, above] at (-0.16,0.53) {$M_\infty = 2.5$};
+  % angles
+  \draw (0.32,0) arc[start angle=0, end angle=15, radius=0.32];
+  \node[lab] at ({0.385*cos(7.5)},{0.385*sin(7.5)}) {$\theta$};
+  \draw (0.17,0) arc[start angle=0, end angle=36.945, radius=0.17];
+  \node[lab] at ({0.23*cos(20)},{0.23*sin(20)}) {$\beta$};
+  % region behind the shock
+  \node[lab] at (0.63,0.33) {$M_2 = 1.874$};
+  \node[font=\small] at (0.375,-0.12) {(a) NASA's frame};
+\end{tikzpicture}
+\end{minipage}\hfill
+\begin{minipage}[b]{0.49\textwidth}
+\centering
+\begin{tikzpicture}[scale=5.0, >={Stealth[length=5pt]},
+                    lab/.style={font=\footnotesize}]
+  % grid (schematic)
+  \foreach \x in {-0.2,-0.1,...,1.01}
+    \draw[gray!25] (\x,0) -- (\x,0.6);
+  \foreach \y in {0,0.1,...,0.61}
+    \draw[gray!25] (-0.2,\y) -- (1,\y);
+  \draw (-0.2,0) rectangle (1,0.6);
+  % wedge face along the bottom edge
+  \fill[gray!30] (0,-0.06) rectangle (1,0);
+  \draw[very thick] (0,0) -- (1,0);
+  \node[font=\scriptsize] at (0.5,-0.03) {wedge (outside the grid)};
+  % shock
+  \draw[very thick, red!70!black] (0,0) -- (1,{tan(21.945)})
+        node[right, lab] {shock};
+  \draw (0.3,0) arc[start angle=0, end angle=21.945, radius=0.3];
+  \node[lab, anchor=west] at (0.31,0.05) {$\beta - \theta = 21.9^\circ$};
+  % freestream, 15 degrees downward
+  \foreach \y in {0.3,0.5}
+    \draw[->, thick, blue!70!black] (-0.18,\y) -- ++(-15:0.17);
+  \draw[gray, dashed] (-0.18,0.3) -- (-0.02,0.3);
+  \node[lab, anchor=west] at (-0.02,0.28) {$15^\circ$};
+  \node[lab, blue!70!black, anchor=west] at (-0.19,0.4) {$M_\infty = 2.5$};
+  % axis values
+  \node[lab, below] at (-0.2,-0.005) {$-0.2$};
+  \node[lab, below] at (1.0,-0.06) {$1.0$};
+  \node[lab, left]  at (-0.2,0.6) {$0.6$};
+  \node[lab] at (0,-0.1) {tip};
+  \node[font=\small] at (0.4,-0.18) {(b) Rotated frame (ft)};
+\end{tikzpicture}
+\end{minipage}
+\caption{(a) The wedge problem as NASA poses it. (b) The same problem
+rotated $15^\circ$ clockwise, as the solver sees it: the wedge face is the
+bottom edge of a Cartesian grid, and the freestream points $15^\circ$
+below the $x$ axis. Grid lines are schematic (every 0.1~ft).
+$\theta = 15^\circ$ is the wedge half-angle and $\beta = 36.94^\circ$ the
+shock angle.}
+\label{fig:setup}
+\end{figure}
+
+\subsection{Domain and grids}
+\label{sec:grids}
+
+The domain is the rectangle of Fig.~\ref{fig:setup}b. Its bottom edge is
+the wedge face, from the tip at $x = 0$ to $x \approx 1.0$~ft, extended
+about $0.2$~ft upstream of the tip. Its top edge is at $y \approx 0.6$~ft.
+The left edge lies the smallest whole number of cells upstream of the
+tip that reaches $0.2$~ft, so the tip always falls on a cell face. The
+right and top edges fall within one cell of $x = 1.0$~ft and
+$y = 0.6$~ft, because the spacings do not divide the domain exactly. The
+shock leaves through the right edge at $y \approx 0.40$~ft, so the whole
+top edge lies ahead of the shock.
+
+Each of our four grids, A to D, matches the WIND grid with the same
+letter, so that the two codes are compared at the same resolution. WIND's
+grids cannot be reused. The DBM solver needs uniform rectangular cells:
+its reconstruction assumes equal spacing, the KT-D2V9 velocities point
+along the grid lines, and the wall must lie on a grid line. WIND's grids
+are body-fitted: rotated into our frame, its lines of points are tilted
+against our axes, and its wall-normal spacing shrinks with height and
+with distance downstream, by about 1.7 times overall
+(Appendix~\ref{app:grid}). A uniform grid can match only WIND's typical
+spacing. Our cells are therefore rectangles
+whose width $\Delta x$ and height $\Delta y$ are the median spacings of
+WIND's points along and normal to the wall over the \emph{error region},
+$0 \le x \le 0.95$~ft and $0 \le y \le 0.55$~ft, where all errors in this
+report are measured (Appendix~\ref{app:grid} gives the details). The
+effective cell size $h = \sqrt{\Delta x\,\Delta y}$ equals WIND's real
+average cell size there, the square root of its mean cell area, to within
+about 1\%, and the two grids hold nearly the same number of cells there
+(ours has 1.7 to 2.6\% more). The same measure, the square root of the mean cell area over the
+error region, is the cell size $h$ in every grid-convergence result,
+computed for each code from its own cells (Section~\ref{sec:order}). Table~\ref{tab:grids} lists the
+four grid pairs. Each grid has about half the spacing of the one before
+it, except D, which follows NASA's $0.005 \to 0.0031$~ft step.
+
+\begin{table}[htbp]
+\centering
+\caption{Matched grids. WIND: grid points over NASA's whole domain, and
+         NASA's nominal spacing, which is WIND's spacing on the wedge
+         face. DBM: cell width $\Delta x$ and height $\Delta y$ (WIND's
+         median spacing over the error region), effective cell size $h$,
+         and cells over our smaller domain. Our spacings fall below
+         nominal because WIND's spacing away from the wall is smaller than
+         on it (Appendix~\ref{app:grid}).}
+\label{tab:grids}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+     & \multicolumn{2}{c}{WIND (NASA)} & \multicolumn{4}{c}{DBM (this study)} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-7}
+Grid & Points & Nominal (ft) & $\Delta x$ (ft) & $\Delta y$ (ft) & $h$ (ft) & Cells \\
+\midrule
+A & $78 \times 51$   & 0.02   & 0.019181 & 0.016949 & 0.01803 & $63 \times 35$   \\
+B & $155 \times 101$ & 0.01   & 0.009594 & 0.008489 & 0.00902 & $125 \times 71$  \\
+C & $308 \times 201$ & 0.005  & 0.004821 & 0.004246 & 0.00452 & $249 \times 141$ \\
+D & $496 \times 324$ & 0.0031 & 0.002989 & 0.002629 & 0.00280 & $402 \times 228$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Initial condition}
+\label{sec:init}
+
+Every cell starts with the freestream: $\rho = p = T = 1$ and
+$\uu = \uu_\infty$, with its populations at equilibrium,
+$f_i = \feq(\rho_\infty, \uu_\infty, T_\infty)$. The start is impulsive:
+at $t = 0$ the gas next to the wall still moves into it. The shock is not
+put in by hand. It forms at the wall, moves out, and settles at its
+steady position.
+
+\subsection{Boundary conditions}
+\label{sec:bc}
+
+The solver sets boundary conditions through ghost cells: extra layers of
+cells just outside the grid. Their populations are filled in before every
+flux evaluation, so that cells next to an edge are updated the same way
+as any other cell. The fifth-order reconstruction uses up to three cells
+on each side of a face, so the grid is surrounded by three layers of
+ghost cells. Fig.~\ref{fig:bc} and Table~\ref{tab:bc} show how each edge
+is filled.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=8.0, >={Stealth[length=5pt]},
+                    lab/.style={font=\footnotesize}]
+  % ghost-cell bands (three layers, not to scale)
+  \fill[blue!12]  (-0.26,0) rectangle (-0.2,0.6);     % left
+  \fill[blue!12]  (-0.26,0.6) rectangle (1.06,0.66);  % top
+  \fill[blue!12]  (-0.26,-0.06) rectangle (0,0);      % ahead of the tip
+  \fill[red!15]   (0,-0.06) rectangle (1,0);          % wall
+  \fill[green!15] (1,-0.06) rectangle (1.06,0.6);     % outflow
+  % domain edges
+  \draw[very thick, blue!70!black]  (0,0) -- (-0.2,0) -- (-0.2,0.6) -- (1,0.6);
+  \draw[very thick, red!70!black]   (0,0) -- (1,0);
+  \draw[very thick, green!45!black] (1,0) -- (1,0.6);
+  % shock and freestream
+  \draw[thick, red!70!black, dashed] (0,0) -- (1,{tan(21.945)});
+  \node[lab, red!70!black, anchor=west] at (0.62,0.21) {shock};
+  \foreach \y in {0.25,0.45}
+    \draw[->, thick, blue!70!black] (-0.17,\y) -- ++(-15:0.15);
+  \fill (0,0) circle (0.25pt);
+  % labels
+  \node[lab, blue!70!black, rotate=90] at (-0.30,0.3)
+        {Left: inflow, fixed freestream};
+  \node[lab, blue!70!black, above] at (0.4,0.66)
+        {Top: flow enters (downward), fixed freestream};
+  \node[lab, blue!70!black, below, align=center] at (-0.1,-0.06)
+        {Ahead of tip:\\ fixed freestream};
+  \node[lab, red!70!black, below] at (0.5,-0.06)
+        {Wedge face: slip wall, mirrored ghost cells};
+  \node[lab, green!45!black, rotate=-90] at (1.10,0.3)
+        {Right: outflow, copy of last column};
+  \node[lab, below] at (0,-0.005) {tip};
+  \node[lab, align=center] at (0.45,0.48)
+        {interior\\ (rotated frame)};
+\end{tikzpicture}
+\caption{Boundary conditions. The shaded bands are the three layers of
+ghost cells around the grid (drawn wider than to scale), coloured by how
+they are filled: fixed freestream (blue), mirror of the cells above the
+wedge face (red), copy of the last column (green). The bottom edge
+changes type at the tip: freestream ahead of it, wall behind it.}
+\label{fig:bc}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\caption{How each edge's ghost cells are filled, and why.}
+\label{tab:bc}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}p{7.2cm}@{}}
+\toprule
+Edge & Ghost cells & Why it is valid \\
+\midrule
+Left ($x \approx -0.2$) & Fixed freestream & Supersonic inflow: no signal travels upstream. \\
+Top ($y \approx 0.6$)    & Fixed freestream & The flow enters here, above the shock, where it is undisturbed freestream. \\
+Bottom, $x < 0$    & Fixed freestream & The flow leaves here, ahead of the tip of an attached shock, where it is undisturbed freestream. \\
+Bottom, $x > 0$    & Mirror image, $c_y \to -c_y$ & Slip wall: the flow must run along the wedge face. \\
+Right ($x \approx 1.0$)  & Copy of the last column & Supersonic outflow: nothing travels back in. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Freestream and outflow edges.}
+On the left, the top, and the bottom ahead of the tip, every ghost cell
+holds the freestream equilibrium populations
+$\feq(\rho_\infty, \uu_\infty, T_\infty)$. The flow enters through the
+left edge at a supersonic normal Mach number,
+$M_\infty\cos 15^\circ \approx 2.4$. It enters through the top, and
+leaves through the bottom ahead of the tip, at a subsonic normal Mach
+number, $M_\infty\sin 15^\circ \approx 0.65$. There the fixed state is
+justified only because the exact flow is the undisturbed freestream. This
+relies on the shock being attached: a detached shock would stand in front
+of the tip and change the flow there. On the right, each ghost column is
+a copy of the last column of cells (a zero-gradient condition). The exit
+flow is supersonic, $M_2 \approx 1.874$ behind the shock and $M_\infty$
+above it, so the flux through this edge is computed from the last few
+columns of cells and any small error is carried out of the domain.
+
+\paragraph{Wall.}
+The wedge face is a slip wall: the flow may slide along it but not pass
+through it. In kinetic theory such a wall is modelled by \emph{specular
+reflection}: a particle that hits the wall bounces off as its mirror
+image, with its normal velocity reversed and its tangential velocity
+unchanged. The solver applies this through the ghost cells
+(Fig.~\ref{fig:ghost}). Ghost row $j$ below the wall takes the
+populations of interior row $j$ above it, and each population is swapped
+with the one whose $c_y$ is reversed (numbering of Fig.~\ref{fig:d2v9}):
+\begin{equation}
+  \underbrace{f_3 \leftrightarrow f_5}_{\text{down, up}}, \qquad
+  \underbrace{f_6 \leftrightarrow f_9, \quad f_7 \leftrightarrow f_8}_{\text{diagonals}}, \qquad
+  \underbrace{f_1,\ f_2,\ f_4}_{c_y = 0} \ \text{unchanged}.
+\end{equation}
+Reversing $c_y$ maps the KT-D2V9 velocity set onto itself, so every
+population has a partner and the swap needs no interpolation.
+
+The data on the two sides of the wall face are then mirror images. Every
+population moving down into the wall is matched by its mirror image
+moving up out of it, so no mass, tangential momentum or energy crosses the
+wall. Momentum normal to the wall does cross it: that flux is the
+pressure the wall exerts on the gas, and it turns the flow parallel to
+the face.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=1.0, >={Stealth[length=5pt]},
+                    lab/.style={font=\footnotesize}]
+  \def\h{1.1}
+  % ghost rows (below the wall) and interior rows (above)
+  \fill[red!8] (0,-3*\h) rectangle (4*\h,0);
+  \draw[gray!60] (0,-3*\h) grid[step=\h] (4*\h,3*\h);
+  \draw[very thick] (-0.3,0) -- (4*\h+0.3,0);
+  \node[lab, anchor=west] at (4*\h+0.3,0) {wedge face, $y = 0$};
+  % row labels
+  \foreach \j in {1,2,3} {
+    \node[lab, anchor=west] at (4*\h+0.1,{(\j-0.5)*\h})  {interior row \j};
+    \node[lab, anchor=west] at (4*\h+0.1,{-(\j-0.5)*\h}) {ghost row \j};
+  }
+  % which row fills which ghost row
+  \foreach \j/\b in {1/60,2/50,3/45}
+    \draw[->, thick, gray!70!black] (-0.1,{(\j-0.5)*\h})
+          to[bend right=\b] (-0.1,{-(\j-0.5)*\h});
+  \node[lab, align=center, anchor=east] at (-1.5,0) {copied with\\ $c_y \to -c_y$};
+  % example 1: f7 (down-right) above becomes f8 (up-right) below
+  \draw[->, very thick, red!70!black] (2.55,0.75) -- (2.95,0.35);
+  \node[lab, red!70!black] at (2.45,0.25) {$f_7$};
+  \draw[->, very thick, red!70!black] (2.55,-0.75) -- (2.95,-0.35);
+  \node[lab, red!70!black] at (2.45,-0.25) {$f_8$};
+  % example 2: f3 (down) above becomes f5 (up) below
+  \draw[->, very thick, blue!70!black] (1.65,1.85) -- (1.65,1.45);
+  \node[lab, blue!70!black, anchor=east] at (1.6,1.65) {$f_3$};
+  \draw[->, very thick, blue!70!black] (1.65,-1.85) -- (1.65,-1.45);
+  \node[lab, blue!70!black, anchor=east] at (1.6,-1.65) {$f_5$};
+\end{tikzpicture}
+\caption{Ghost cells at the wall. Each ghost row is the interior row the
+same distance from the wall, mirrored. For example, $f_7$ (down and to the
+right) above the wall becomes $f_8$ (up and to the right) below it, with
+the same value.}
+\label{fig:ghost}
+\end{figure}
+
+% ===========================================================================
+\section{Numerical Method}
+\label{sec:method}
+% ===========================================================================
+
+Section~\ref{sec:kinetic} gave the equation the solver has to solve,
+Eq.~\eqref{eq:bgk}: the nine populations stream through space, each with
+its own fixed velocity $\ci$, and collide, relaxing toward their
+equilibrium $\feq$. The solver is a discrete Boltzmann method. It
+advances the populations themselves and treats the two parts one after
+the other: in each stage, steps 1--5 stream the populations with a
+finite-volume flux and step 6 collides them (Fig.~\ref{fig:flow},
+Table~\ref{tab:steps}). Three stages make one SSP-RK3 time step. A run
+starts from the freestream equilibrium in every cell and repeats time
+steps for ten \emph{flow-throughs}. One flow-through is the time the
+freestream takes to cross the domain along the wall: the domain length,
+about $1.2$~ft, divided by $U_\infty\cos 15^\circ \approx 2.86$, or about
+$0.42$ in the units of Section~\ref{sec:nondim}.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    >={Stealth[length=5pt]},
+    stp/.style={draw, rounded corners=2pt, fill=blue!7, align=left,
+                text width=6.6cm, minimum height=0.95cm, inner sep=4pt,
+                font=\small},
+    io/.style={draw, rounded corners=2pt, fill=gray!18, align=center,
+               text width=9.8cm, inner sep=5pt, font=\small},
+    lev/.style={font=\small\bfseries, anchor=west},
+    note/.style={font=\footnotesize, anchor=west},
+    badge/.style={draw, circle, fill=white, font=\footnotesize\bfseries,
+                  inner sep=1.2pt}]
+  % ---- the three nested levels: run > time step > stage
+  \draw[rounded corners=7pt, fill=gray!5]   (-4.3, 3.10) rectangle (8.1,-8.75);
+  \draw[rounded corners=6pt, fill=orange!7] (-4.0, 2.30) rectangle (7.3,-7.90);
+  \draw[rounded corners=5pt, fill=white]    (-3.7, 1.50) rectangle (6.5,-7.05);
+  \node[lev] at (-4.15, 2.75) {Run: repeat time steps for ten flow-throughs};
+  \node[lev] at (-3.85, 1.95) {One time step: three stages (SSP-RK3, Section~\ref{sec:rk})};
+  \node[lev] at (-3.55, 1.12) {One stage: steps 1--6};
+  \node[note] at (-3.85,-7.48) {after the third stage the clock moves on: $t^{n} \to t^{n} + \Delta t$};
+  \node[note] at (-4.15,-8.33) {2,498 time steps on grid A, 15,928 on grid D};
+  % ---- the six steps
+  \node[stp] (s1) at (0, 0.30) {\textbf{1. Ghost cells}\\ fill three layers of cells outside the grid};
+  \node[stp] (s2) at (0,-1.00) {\textbf{2. Flux splitting}\\ in each cell, split each flux into $g_i^{+}$ and $g_i^{-}$};
+  \node[stp] (s3) at (0,-2.30) {\textbf{3. Reconstruction (WENO5-Z)}\\ $\hat g_i^{+}$ from the left cells, $\hat g_i^{-}$ from the right};
+  \node[stp] (s4) at (0,-3.60) {\textbf{4. Positivity limiter}\\ safety check: keep $\rho$ and $p$ positive};
+  \node[stp] (s5) at (0,-4.90) {\textbf{5. Update}\\ $L(f)$: flux in minus flux out; step by $\Delta t$};
+  \node[stp, fill=green!9] (s6) at (0,-6.20) {\textbf{6. Collision}\\ relax every population to equilibrium};
+  \foreach \a/\b in {s1/s2, s2/s3, s3/s4, s4/s5, s5/s6} \draw[->, thick] (\a) -- (\b);
+  % ---- which part of the equation each step belongs to
+  \draw[line width=3pt, blue!45] (3.80, 0.78) -- (3.80,-5.38);
+  \node[font=\small, align=left, anchor=west] at (3.95,-2.30)
+       {\textbf{Streaming}\\ populations\\ move between\\ cells};
+  \draw[line width=3pt, green!55!black] (3.80,-5.72) -- (3.80,-6.68);
+  \node[font=\small, align=left, anchor=west] at (3.95,-6.20)
+       {\textbf{Collision}\\ populations\\ relax};
+  % ---- repeat arrows
+  \draw[->, thick, orange!80!black] (6.90,-6.85) -- (6.90, 1.30);
+  \node[badge, draw=orange!80!black, text=orange!80!black] at (6.90,-2.90) {$\times 3$};
+  \draw[->, thick, gray!60!black] (7.70,-7.70) -- (7.70, 2.10);
+  \node[badge, draw=gray!60!black] at (7.70,-2.90) {$\times N$};
+  % ---- start and result
+  \node[io] (start) at (1.9, 4.10) {\textbf{Start:} every cell holds the freestream equilibrium\\
+                                    \mbox{$f_i = \feq(\rho_\infty, \uu_\infty, T_\infty)$}};
+  \node[io] (end)   at (1.9,-9.75) {\textbf{Result:} steady populations in every cell\\
+                                    their sums give $\rho$, $\uu$, $T$ and $p$};
+  \draw[->, thick] (start.south) -- (1.9, 3.10);
+  \draw[->, thick] (1.9,-8.75) -- (end.north);
+\end{tikzpicture}
+\caption{How the solver is organised. The six steps make one stage
+(white box): steps 1--5 are the streaming part of Eq.~\eqref{eq:bgk}
+(blue bar) and step 6 is the collision part (green bar). Three stages
+make one time step (orange box, ${\times}3$). The run repeats time steps
+(grey box, ${\times}N$) for ten flow-throughs; $N$ depends on the
+grid.}
+\label{fig:flow}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\caption{The six steps of one stage.}
+\label{tab:steps}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{3.3cm}>{\raggedright\arraybackslash}p{6.3cm}>{\raggedright\arraybackslash}p{5.0cm}@{}}
+\toprule
+Step & What it does & Why \\
+\midrule
+1. Ghost cells        & Fills three layers of cells outside the grid
+                        (Section~\ref{sec:bc}) & Every face needs cells on both sides \\
+2. Flux splitting     & $g_i^{\pm} = \frac12(c_{ix} \pm \alpha) f_i$, the same
+                        $\alpha = 2.12$ for all nine & Takes each part from the cell it
+                        leaves; keeps the shock stable \\
+3. Reconstruction     & WENO5-Z face values; weights shared by the nine,
+                        frozen after two flow-throughs & Sharp shock with only a small
+                        ripple behind it (Section~\ref{sec:plateau}); exactly steady result \\
+4. Positivity limiter & Blends toward first order where $\rho$ or $p$
+                        would turn negative & Safety net; never acted in the recorded runs with shared weights \\
+5. Update             & Flux in minus flux out, Eq.~\eqref{eq:fv}, then a step
+                        forward in time & Conserves mass,
+                        momentum and energy \\
+6. Collision          & Exact relaxation to equilibrium,
+                        Eq.~\eqref{eq:collide} & Euler limit: the model's $O(\tau)$ terms negligible \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ---------------------------------------------------------------------------
+\subsection{Cells, faces and fluxes; step 1: ghost cells}
+% ---------------------------------------------------------------------------
+
+Each cell stores the cell average of each of the nine populations. A
+population moves at a constant velocity, so the amount of it in a cell
+changes only by its \emph{flux}, the rate at which it crosses the
+cell's four faces. For cell $(m,j)$, of width $\Delta x$ and height
+$\Delta y$ (Fig.~\ref{fig:fv}a),
+\begin{equation}
+  \frac{d \bar f_{i}}{dt}
+  = -\,\frac{F_{i,\,m+\frac12} - F_{i,\,m-\frac12}}{\Delta x}
+    \;-\; \frac{G_{i,\,j+\frac12} - G_{i,\,j-\frac12}}{\Delta y} .
+  \label{eq:fv}
+\end{equation}
+Here $\bar f_i$ is the cell average of population $i$, and $F$ and $G$
+are the fluxes through the vertical and horizontal faces. The subscript
+$m+\frac12$ marks the face between cells $m$ and $m+1$, and $j+\frac12$
+the face between rows $j$ and $j+1$; an index that does not change is
+left out. From here on the bar is dropped, and a hat marks a face value
+estimated from cell averages. Each face flux leaves one cell and enters
+its neighbour (Fig.~\ref{fig:fv}b), so mass, momentum and energy are
+conserved exactly. This is what puts the shock in the right place with
+the right jump.
+
+The flux at a face would be $F_i = c_{ix} f_i$ if the face value were
+known. Only cell averages are stored, so steps 1--4 build the face
+fluxes. Step 3 uses up to three cells on each side of a face, so step 1
+fills the three layers of ghost cells of Section~\ref{sec:bc}
+(Table~\ref{tab:bc}) at the start of every stage; boundary faces are
+then handled like any other face.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=1.0, >={Stealth[length=6pt]},
+                    lab/.style={font=\small}]
+  % ---------------- (a) one cell
+  \node[font=\small\bfseries, anchor=west] at (-2.4,4.55) {(a) One cell and its four faces};
+  \draw[gray!50] (-2.4,0) rectangle (0,2.6);
+  \draw[gray!50] (4,0) rectangle (6.4,2.6);
+  \draw[gray!50] (0,2.6) rectangle (4,4.0);
+  \draw[gray!50] (0,-1.4) rectangle (4,0);
+  \node[lab, gray] at (-1.2,0.4) {cell $m-1$};
+  \node[lab, gray] at (5.2,0.4) {cell $m+1$};
+  \draw[very thick, fill=blue!6] (0,0) rectangle (4,2.6);
+  % the nine populations stored in the cell
+  \fill (1.6,1.15) circle (1.6pt);
+  \foreach \dx/\dy in {0.42/0, -0.42/0, 0/0.42, 0/-0.42,
+                       0.62/0.62, -0.62/0.62, 0.62/-0.62, -0.62/-0.62}
+    \draw[->, thick] (1.6,1.15) -- ++(\dx,\dy);
+  \node[lab] at (1.6,2.25) {$\bar f_1, \dots, \bar f_9$};
+  % fluxes through the vertical faces
+  \draw[->, very thick, red!70!black] (-0.8,2.0) -- (0.8,2.0);
+  \node[lab, red!70!black, above] at (-1.2,2.05) {$F_{i,\,m-\frac12}$};
+  \draw[->, very thick, red!70!black] (3.2,2.0) -- (4.8,2.0);
+  \node[lab, red!70!black, above] at (5.2,2.05) {$F_{i,\,m+\frac12}$};
+  % fluxes through the horizontal faces
+  \draw[->, very thick, blue!70!black] (2.9,-0.8) -- (2.9,0.8);
+  \node[lab, blue!70!black, anchor=west] at (3.05,-0.65) {$G_{i,\,j-\frac12}$};
+  \draw[->, very thick, blue!70!black] (2.9,1.8) -- (2.9,3.4);
+  \node[lab, blue!70!black, anchor=west] at (3.05,3.3) {$G_{i,\,j+\frac12}$};
+  % sizes
+  \draw[<->] (0,-1.7) -- node[below, lab] {$\Delta x$} (4,-1.7);
+  \draw[<->] (6.7,0) -- node[right, lab] {$\Delta y$} (6.7,2.6);
+
+  % ---------------- (b) two cells share a face
+  \begin{scope}[yshift=-5.6cm]
+  \node[font=\small\bfseries, anchor=west] at (-2.4,2.45) {(b) Two cells share every face};
+  \draw[very thick, fill=blue!6] (-0.5,0) rectangle (2.3,1.8);
+  \draw[very thick, fill=blue!6] (2.3,0) rectangle (5.1,1.8);
+  \draw[line width=2pt, red!70!black] (2.3,-0.2) -- (2.3,2.0);
+  \draw[->, very thick, red!70!black] (1.5,0.9) -- (3.1,0.9);
+  \node[lab, red!70!black, anchor=south west] at (2.4,0.95) {$F$};
+  \node[lab, align=center] at (0.75,0.45) {cell $m$\\ loses $F$};
+  \node[lab, align=center] at (3.85,0.45) {cell $m+1$\\ gains $F$};
+  \node[lab, align=left, anchor=west] at (5.4,0.9)
+       {the same $F$ is used twice,\\ so nothing is created or lost};
+  \end{scope}
+\end{tikzpicture}
+\caption{(a) A cell stores the average of each of the nine populations
+(the D2V9 star). Each average changes only by the fluxes through the
+four faces, Eq.~\eqref{eq:fv}. (b) The flux through a face leaves one
+cell and enters the next, so mass, momentum and energy are conserved
+exactly.}
+\label{fig:fv}
+\end{figure}
+
+% ---------------------------------------------------------------------------
+\subsection{Step 2: flux splitting}
+\label{sec:split}
+% ---------------------------------------------------------------------------
+
+Step 2 splits the flux of every population, in every cell including the
+ghost cells, into a part that moves right and a part that moves left
+(Lax--Friedrichs splitting):
+\begin{equation}
+  c_{ix} f_i = g_i^{+} + g_i^{-}, \qquad
+  g_i^{+} = \tfrac12 (c_{ix} + \alpha) f_i, \qquad
+  g_i^{-} = \tfrac12 (c_{ix} - \alpha) f_i .
+\end{equation}
+Faces between rows are treated the same way, with $c_{iy}$ in place of
+$c_{ix}$; this gives the flux $G$. The constant
+$\alpha = v_2/\sqrt2 \approx 2.12$ is the largest velocity component of
+any particle across a face, that of the diagonal particles
+(Table~\ref{tab:d2v9}). It is smaller than their speed, $v_2 = 3$,
+because only the component across a face carries a population through
+it. With this $\alpha$, $c_{ix} + \alpha$ is never negative and
+$c_{ix} - \alpha$ is never positive, for all nine populations
+(Fig.~\ref{fig:split}b). So $g_i^{+}$ always moves right and $g_i^{-}$
+always moves left.
+
+At face $m+\frac12$ the flux is the right-moving part arriving from the
+left plus the left-moving part arriving from the right
+(Fig.~\ref{fig:split}a):
+\begin{equation}
+  F_{i,\,m+\frac12} = \hat g^{+}_{i,\,m+\frac12} + \hat g^{-}_{i,\,m+\frac12} ,
+  \label{eq:faceflux}
+\end{equation}
+where $\hat g^{+}$ is estimated from cells on the left of the face and
+$\hat g^{-}$ from cells on the right. Copying the nearest cell gives the
+first-order flux
+\begin{equation}
+  F^{\text{low}}_{i,\,m+\frac12} = g^{+}_{i,\,m} + g^{-}_{i,\,m+1} .
+  \label{eq:flow}
+\end{equation}
+Step 3 replaces it with a fifth-order flux, $F^{\text{high}}$. Step 4
+keeps $F^{\text{low}}$ as a fallback.
+
+\paragraph{Why one $\alpha$ for all nine populations.}
+The obvious alternative is to upwind each population by the sign of its
+own velocity. At first order this adds to each population a numerical
+dissipation proportional to its own speed $|c_{ix}|$. Because the KT
+equilibrium has negative populations in this flow
+(Section~\ref{sec:equil}), the sum of these terms is not positive, and in
+a standing-shock test it drove the temperature negative
+(Appendix~\ref{app:dev}). With one $\alpha$ for all nine populations, the
+numerical dissipation of $\rho$, $\rho\uu$ and $E$ is $\alpha$ times the
+identity, which is always positive. Roe's flux, used by Xu et
+al.~\cite{xu2021}, reduces to per-population upwinding for a population
+with a fixed speed, so with the KT equilibrium it would have the same
+problem.
+
+As a check, take Eq.~\eqref{eq:flow} at equilibrium and sum it over $i$
+with the weights $1$, $\ci$ and $(|\ci|^2+\eta_i^2)/2$. This gives the
+conserved variables $\mathbf{U} = (\rho, \rho\uu, E)$ and the Euler
+fluxes $\mathbf{F}(\mathbf{U})$ (Section~\ref{sec:euler}). The result,
+\begin{equation}
+  \mathbf{F}_{m+\frac12} = \tfrac12\bigl[\mathbf{F}(\mathbf{U}_m)
+     + \mathbf{F}(\mathbf{U}_{m+1})\bigr]
+     - \tfrac12\,\alpha\,(\mathbf{U}_{m+1} - \mathbf{U}_m)
+\end{equation}
+is the Lax--Friedrichs (Rusanov) flux of the Euler equations, with one
+fixed wave speed $\alpha = 2.12$ in place of a local one. The same holds
+at fifth order: the nine populations share the WENO weights
+(Section~\ref{sec:weno}) and each estimate is linear in the cell values,
+so the moments follow a WENO5-Z reconstruction of the split Euler
+fluxes, with weights computed from the populations.
+
+\paragraph{Is $\alpha = 2.12$ large enough?}
+The usual condition for this flux is that $\alpha$ be at least the
+fastest wave speed across a face, $|u_x| + a$. Under it, the first-order
+flux keeps density and pressure positive with the time step of
+Section~\ref{sec:rk}~\cite{hu2013}. That speed is largest in the
+freestream, $2.86 + 1.18 = 4.04$; behind the shock it is $3.91$. Here
+$\alpha = 2.12$ is about half of $4.04$, and below even the flow speed
+$|u_x| = 2.86$: the flow velocity lies outside the square of particle
+velocities (Section~\ref{sec:equil}). The split still adds dissipation
+proportional to $\alpha$ at every face, so smooth flow is still damped.
+At a shock, however, $F^{\text{low}}$ can leave the range of the
+neighbouring states. For a single face with the freestream on one side
+and the exact region-2 state on the other, its first-order update gives
+a density of $0.988$ and a pressure of $0.963$, below both sides.
+
+\paragraph{The runs are stable.}
+Kataoka and Tsutahara report tests only in subsonic flow, and warn
+that lattice Boltzmann models, theirs included, can become unstable
+where the local Mach number exceeds 1~\cite{kt2004}. Pan et
+al.~\cite{pan2007} find that the stability of this model depends on how
+its particle speeds compare with the flow speed. Our runs are stable. On
+all four grids the residual fell to between $1\times10^{-12}$ and
+$8\times10^{-12}$ (Table~\ref{tab:runs}). On grid A, where they were
+recorded, there was no NaN, density and temperature stayed above $0.98$,
+and the positivity limiter never acted (Appendix~\ref{app:dev}). The
+limiter acts on density and pressure, not on the populations, so the
+negative equilibrium populations alone do not trigger it.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=1.0, >={Stealth[length=6pt]},
+                    lab/.style={font=\small}]
+  % ---------------- (a) the face
+  \node[font=\small\bfseries, anchor=west] at (0,3.75) {(a) Each part comes from the cell it leaves};
+  \draw[thick, fill=gray!8] (-0.8,0) rectangle (4,2.4);
+  \draw[thick, fill=gray!8] (4,0) rectangle (8.8,2.4);
+  \draw[very thick] (4,-0.3) -- (4,2.75) node[above, lab] {face $m+\frac12$};
+  \node[lab] at (1.6,0.35) {cell $m$, $f_{i,m}$};
+  \node[lab] at (6.4,0.35) {cell $m+1$, $f_{i,m+1}$};
+  \draw[->, very thick, red!70!black] (1.0,1.6) -- (3.9,1.6);
+  \node[lab, red!70!black, above left] at (3.9,1.65) {$g^{+}_{i,m} = \frac12(c_{ix}+\alpha) f_{i,m}$};
+  \draw[->, very thick, blue!70!black] (7.0,1.0) -- (4.1,1.0);
+  \node[lab, blue!70!black, above right] at (4.1,1.05) {$g^{-}_{i,m+1} = \frac12(c_{ix}-\alpha) f_{i,m+1}$};
+
+  % ---------------- (b) the speeds
+  \begin{scope}[yshift=-1.5cm, xshift=3.2cm, x=0.80cm]
+  \node[font=\small\bfseries, anchor=west] at (-4.0,0.25)
+       {(b) Why $\alpha = 2.12$: the shifted speeds never change sign};
+  \fill[red!8]  (0,-2.45) rectangle (4.6,-1.75);
+  \fill[blue!8] (-4.6,-3.65) rectangle (0,-2.95);
+  \draw[dashed, gray] (0,-0.35) -- (0,-4.05);
+  \foreach \y/\name in {-0.9/{c_{ix}}, -2.1/{c_{ix}+\alpha}, -3.3/{c_{ix}-\alpha}} {
+    \draw[gray] (-4.6,\y) -- (4.6,\y);
+    \node[lab, anchor=east] at (-4.7,\y) {$\name$};
+  }
+  % the nine x-velocities: -2.12 (x2), -1, 0 (x3), 1, 2.12 (x2)
+  \foreach \v/\n in {-2.12/2, -1/1, 0/3, 1/1, 2.12/2} {
+    \fill (\v,-0.9) circle (2.2pt);
+    \node[font=\scriptsize] at (\v,-0.6) {$\times\n$};
+    \fill[red!70!black]  ({\v+2.12},-2.1) circle (2.2pt);
+    \fill[blue!70!black] ({\v-2.12},-3.3) circle (2.2pt);
+  }
+  \node[font=\footnotesize, align=left, anchor=west] at (4.75,-0.9)
+       {speeds of the nine\\ particles across the face};
+  \node[font=\footnotesize, red!70!black, align=left, anchor=west] at (4.75,-2.1)
+       {all $\ge 0$, so $g_i^{+}$\\ always moves right};
+  \node[font=\footnotesize, blue!70!black, align=left, anchor=west] at (4.75,-3.3)
+       {all $\le 0$, so $g_i^{-}$\\ always moves left};
+  \foreach \t in {-4,-2,0,2,4}
+    \node[font=\scriptsize] at (\t,-4.3) {$\t$};
+  \end{scope}
+\end{tikzpicture}
+\caption{Flux splitting. (a) At a face, the right-moving part $g_i^{+}$
+is taken from the left cell and the left-moving part $g_i^{-}$ from the
+right cell. With cell values, as drawn, this is the first-order flux
+$F^{\text{low}}$. (b) The velocities of the nine D2V9 particles across a
+vertical face (top row; $\times 3$ means three particles share that
+value). Adding $\alpha = 2.12$ makes every one zero or positive (middle
+row) and subtracting it makes every one zero or negative (bottom row).}
+\label{fig:split}
+\end{figure}
+
+% ---------------------------------------------------------------------------
+\subsection{Step 3: reconstruction}
+\label{sec:weno}
+% ---------------------------------------------------------------------------
+
+Using the neighbouring cell's average as the face value is first order,
+and it smears the shock over many cells. Step 3 instead extends the trend
+of the values over several cells to the face. This is called
+\emph{reconstruction}. The solver uses WENO5-Z: fifth-order weighted
+essentially non-oscillatory (WENO) reconstruction~\cite{jiang1996} with
+the ``Z'' weights of Borges et al.~\cite{borges2008}, which add less
+numerical dissipation than the original ones. Below, $g_m$ means
+$g_i^{+}$ (or $g_i^{-}$) in cell $m$, and $k = 0, 1, 2$ numbers three
+groups of three cells.
+
+\paragraph{Three estimates, blended.}
+For the right-moving part at face $m+\frac12$, the groups of cells $m-1$
+to $m+1$, $m$ to $m+2$ and $m-2$ to $m$ each fit a parabola to their
+three cell averages and read off an estimate $q_0$, $q_1$, $q_2$ at the
+face (Fig.~\ref{fig:weno}). In smooth flow the estimates nearly agree,
+and blending them with the fixed \emph{ideal weights} $0.6$, $0.3$ and
+$0.1$ cancels most of their errors. The result is fifth order in smooth
+regions: halving the cell size cuts the error about 32 times. A group
+that contains the shock gives a value between the two sides
+(Fig.~\ref{fig:weno}b), which would create wiggles. So each group gets a
+smoothness indicator $\mathrm{IS}_k$, large when its three values contain
+a jump. The WENO weights $w_k$ built from the $\mathrm{IS}_k$ give such a
+group almost no weight, and equal the ideal weights when the groups are
+equally smooth. The face value is
+$\hat g_{m+\frac12} = w_0 q_0 + w_1 q_1 + w_2 q_2$.
+Appendix~\ref{app:weno} gives the formulas, including the mirrored
+version for the left-moving part.
+
+\paragraph{One set of WENO weights for all nine populations.}
+Each population could compute its own WENO weights. But near the shock
+the nine populations might then disagree about which group contains the
+jump, and they would be reconstructed in inconsistent ways. The shock
+would never quite settle. Instead, at each face the solver computes one
+set of WENO weights for the right-moving parts and one for the
+left-moving parts, and all nine populations use them. To build a set,
+each population's indicator $\mathrm{IS}_k^{(i)}$ is divided by the
+square of its average size $s_i$ over the five cells
+(Appendix~\ref{app:weno}), so that small and large populations count
+equally, and the results are added:
+\begin{equation}
+  \mathrm{IS}_k = \sum_{i=1}^{9} \frac{\mathrm{IS}_k^{(i)}}{s_i^2} .
+\end{equation}
+The summed $\mathrm{IS}_k$ then give the weights. For the two diagonal
+populations with $c_{ix} = -\alpha$, $g_i^{+}$ is exactly zero, so
+$s_i = 0$; in the same way $g_i^{-}$ is exactly zero for the two with
+$c_{ix} = +\alpha$. The solver adds the smallest positive number to
+$s_i^2$, so these populations add nothing to $\mathrm{IS}_k$. If any
+population sees the jump in a group, all nine stop using that group.
+Each population still gets its own fifth-order face value; only the
+weights are shared. On a square test grid of $0.01$~ft, a run with
+each population's own weights never settled (temperature scatter behind
+the shock $0.54\%$, against $0.080\%$ with shared weights), and
+freezing those weights made the run fail (Appendix~\ref{app:dev}).
+
+\paragraph{Freezing the WENO weights.}
+Even shared weights flicker very slightly from one time step to the next
+near the shock, and that flicker stops the solution from ever becoming
+exactly steady. So after two flow-throughs, when the shock has reached
+its final position, the solver stores the WENO weights $w_k$ of every
+face (one set for each part, in each direction) and reuses them for the
+rest of the run. The estimates $q_k$ are still computed in every stage
+from the current populations; only the way they are blended is fixed.
+Steady-state solvers often freeze their limiters in the same
+way~\cite{venkat1995}. With frozen weights the solution settles
+completely, down to round-off error.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1.15cm, y=1.15cm, >={Stealth[length=5pt]},
+                    lab/.style={font=\small}]
+  % ---------------- (a) smooth flow
+  \begin{scope}
+  \node[font=\small\bfseries, anchor=west] at (-0.2,3.45) {(a) Smooth flow: all three estimates agree};
+  \fill[gray!12] (0,0) -- (0,1.0) -- (1,1.0) -- (1,1.3) -- (2,1.3) -- (2,1.6)
+        -- (3,1.6) -- (3,1.9) -- (4,1.9) -- (4,2.2) -- (5,2.2) -- (5,0) -- cycle;
+  \draw[very thick] (0,1.0) -- (1,1.0)  (1,1.3) -- (2,1.3)  (2,1.6) -- (3,1.6)
+                    (3,1.9) -- (4,1.9)  (4,2.2) -- (5,2.2);
+  \draw[dashed, gray!70!black] (0,0.85) -- (5,2.35);
+  \foreach \k/\name in {0/{m-2},1/{m-1},2/{m},3/{m+1},4/{m+2}} {
+    \draw[gray] (\k,0) -- (\k,0.15);
+    \node[font=\scriptsize] at (\k+0.5,0.22) {$g_{\name}$};
+  }
+  \draw[gray] (5,0) -- (5,0.15);
+  \draw (0,0) -- (5,0);
+  \draw[very thick, red!70!black] (3,0) -- (3,2.65) node[above, lab] {face $m+\frac12$};
+  \fill[green!45!black]  (2.86,1.75) circle (2.3pt);
+  \fill[blue!70!black]   (3.00,1.75) circle (2.3pt);
+  \fill[orange!85!black] (3.14,1.75) circle (2.3pt);
+  \draw[->, thin] (5.6,1.75) -- (3.25,1.75);
+  \node[font=\footnotesize, align=left, anchor=west] at (5.65,1.75)
+       {$q_0 = q_1 = q_2 = 1.75$\\ blend with the ideal weights\\ $0.6,\ 0.3,\ 0.1$: fifth order};
+  \draw[thick, green!45!black, |-|]  (0.05,-0.35) -- (2.95,-0.35) node[right, font=\scriptsize] {$q_2$: smooth};
+  \draw[thick, blue!70!black, |-|]   (1.05,-0.70) -- (3.95,-0.70) node[right, font=\scriptsize] {$q_0$: smooth};
+  \draw[thick, orange!85!black, |-|] (2.05,-1.05) -- (4.95,-1.05) node[right, font=\scriptsize] {$q_1$: smooth};
+  \end{scope}
+
+  % ---------------- (b) jump at the face
+  \begin{scope}[yshift=-6.2cm]
+  \node[font=\small\bfseries, anchor=west] at (-0.2,3.45) {(b) A jump at the face: only one estimate can be trusted};
+  \fill[gray!12] (0,0) -- (0,1.0) -- (3,1.0) -- (3,2.0) -- (5,2.0) -- (5,0) -- cycle;
+  \draw[very thick] (0,1.0) -- (3,1.0)  (3,2.0) -- (5,2.0);
+  \foreach \k/\name in {0/{m-2},1/{m-1},2/{m},3/{m+1},4/{m+2}} {
+    \draw[gray] (\k,0) -- (\k,0.15);
+    \node[font=\scriptsize] at (\k+0.5,0.22) {$g_{\name}$};
+  }
+  \draw[gray] (5,0) -- (5,0.15);
+  \draw (0,0) -- (5,0);
+  \draw[very thick, red!70!black] (3,0) -- (3,2.65) node[above, lab] {face $m+\frac12$};
+  \fill[green!45!black]  (3,1.000) circle (2.3pt);
+  \fill[blue!70!black]   (3,1.333) circle (2.3pt);
+  \fill[orange!85!black] (3,1.667) circle (2.3pt);
+  \draw[thin, orange!85!black] (3.1,1.667) -- (5.6,2.15);
+  \draw[thin, blue!70!black]   (3.1,1.333) -- (5.6,1.45);
+  \draw[thin, green!45!black]  (3.1,1.000) -- (5.6,0.75);
+  \node[font=\footnotesize, orange!85!black, anchor=west] at (5.65,2.15) {$q_1 = 1.67$: between the two sides, weight $\approx 0$};
+  \node[font=\footnotesize, blue!70!black,   anchor=west] at (5.65,1.45) {$q_0 = 1.33$: between the two sides, weight $\approx 0$};
+  \node[font=\footnotesize, green!45!black,  anchor=west] at (5.65,0.75) {$q_2 = 1.00$: correct upwind value, weight $\approx 1$};
+  \draw[thick, green!45!black, |-|]  (0.05,-0.35) -- (2.95,-0.35) node[right, font=\scriptsize] {$q_2$: smooth};
+  \draw[thick, blue!70!black, |-|]   (1.05,-0.70) -- (3.95,-0.70) node[right, font=\scriptsize] {$q_0$: crosses the jump};
+  \draw[thick, orange!85!black, |-|] (2.05,-1.05) -- (4.95,-1.05) node[right, font=\scriptsize] {$q_1$: crosses the jump};
+  \end{scope}
+\end{tikzpicture}
+\caption{Reconstruction of the right-moving part at face $m+\frac12$.
+Black steps are the cell averages, and the bars below show the groups of
+cells used by $q_0$, $q_1$ and $q_2$. (a) Smooth data (here a straight
+line, dashed): the three estimates agree and are blended with the ideal
+weights $0.6$, $0.3$, $0.1$. (b) A jump from 1 to 2 at the face: the
+groups that cross it give $1.33$ and $1.67$, which would cause wiggles.
+Their $\mathrm{IS}_k$ is large, so WENO-Z gives them almost no weight
+and uses $q_2 = 1$, the value on the side the flow comes from.}
+\label{fig:weno}
+\end{figure}
+
+% ---------------------------------------------------------------------------
+\subsection{Steps 4 and 5: positivity limiter and update}
+% ---------------------------------------------------------------------------
+
+In rare cases the fifth-order flux $F^{\text{high}}$ could take more out
+of a cell in one stage than the cell contains, and make density or
+pressure negative. The limiter of Hu, Adams and Shu~\cite{hu2013}
+prevents this by blending it with the first-order flux at each face:
+\begin{equation}
+  F = F^{\text{low}} + \phi\left(F^{\text{high}} - F^{\text{low}}\right),
+  \qquad 0 \le \phi \le 1 .
+\end{equation}
+At each face the solver picks the largest $\phi$ that keeps density and
+pressure positive in both neighbouring cells, and uses that one $\phi$
+for all nine populations (Fig.~\ref{fig:limiter}). This works only if
+$F^{\text{low}}$ itself keeps them positive, which is guaranteed only
+when $\alpha$ is at least the fastest wave speed. Here $\alpha$ is
+smaller (Section~\ref{sec:split}), so the solver also checks
+$F^{\text{low}}$ and stops if it fails; in none of the four runs did it
+fail. The limiter is a safety net only. In the runs that recorded $\phi$
+with this scheme, including grid A, it never acted
+(Appendix~\ref{app:dev}), so it plays no part in how the shock is
+captured.
+
+Step 5 then evaluates Eq.~\eqref{eq:fv} in every cell with these face
+fluxes. This gives the rate of change of every population, written
+$L(f)$, and the stage steps forward to $f + \Delta t\,L(f)$.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[>={Stealth[length=5pt]}, lab/.style={font=\small}]
+  \shade[left color=gray!30, right color=blue!30] (0,0) rectangle (9,0.55);
+  \draw (0,0) rectangle (9,0.55);
+  \foreach \x/\t in {0/0, 4.5/0.5, 9/1} {
+    \draw (\x,0) -- (\x,-0.12);
+    \node[font=\scriptsize] at (\x,-0.32) {$\phi = \t$};
+  }
+  \node[lab, align=left, anchor=north west] at (-0.1,-0.6)
+       {\textbf{First-order flux}\\ checked to keep $\rho$, $p$ positive\\ but smears the shock};
+  \node[lab, align=right, anchor=north east] at (9.1,-0.6)
+       {\textbf{Fifth-order flux}\\ sharp shock, but not\\ guaranteed positive};
+  \draw[->, very thick, red!70!black] (9,1.45) -- (9,0.62);
+  \node[lab, red!70!black, anchor=south east] at (9.2,1.45) {$\phi = 1$ at every face in the recorded runs with shared weights};
+\end{tikzpicture}
+\caption{The positivity limiter blends the first-order flux with the
+fifth-order flux. It moves away from $\phi = 1$ only at a face where
+density or pressure would otherwise turn negative. In the runs that
+recorded $\phi$ with this scheme, that never happened.}
+\label{fig:limiter}
+\end{figure}
+
+% ---------------------------------------------------------------------------
+\subsection{Step 6: collision}
+\label{sec:collide}
+% ---------------------------------------------------------------------------
+
+Step 6 relaxes the populations toward equilibrium (the physics is in
+Sections~\ref{sec:bgk} and~\ref{sec:euler}). The solver computes $\rho$,
+$\uu$ and $T$ in each cell from the sums of Section~\ref{sec:macro} and
+builds $\feq$ from them. Collisions conserve mass, momentum and energy,
+so $\feq$ stays fixed during the collision, and the BGK collision
+equation can be solved exactly over a time step:
+\begin{equation}
+  f_i \;\leftarrow\; \feq + \left(f_i - \feq\right) e^{-\Delta t/\tau} .
+  \label{eq:collide}
+\end{equation}
+Because $\Delta t$ is more than $50\,\tau$ on every grid
+($\tau = 5\times10^{-6}$), the factor $e^{-\Delta t/\tau}$
+(Fig.~\ref{fig:collide}) is at most $e^{-52.7} \approx 1\times10^{-23}$,
+and after every collision the populations sit at equilibrium to
+round-off (Section~\ref{sec:euler}). Every stage uses the full
+$\Delta t$ in this factor, although stages 2 and 3 stand for shorter
+times; at these values that makes no difference.
+
+Because the collision is solved exactly, its short time scale never
+limits the time step, so the solver stays fully explicit. Solvers that
+treat the collision numerically need either a time step below $\tau$,
+as Kataoka and Tsutahara use~\cite{kt2004}, or implicit or IMEX time
+stepping~\cite{boscheri2021}.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1.0cm, y=2.6cm, >={Stealth[length=5pt]},
+                    lab/.style={font=\small}]
+  \draw[->] (0,0) -- (6.4,0);
+  \draw (6.55,-0.04) -- (6.75,0.04)  (6.75,-0.04) -- (6.95,0.04);
+  \draw[->] (7.1,0) -- (10.4,0) node[below left, lab] {time since collision began};
+  \draw[->] (0,0) -- (0,1.2);
+  \node[lab, align=center, rotate=90] at (-1.25,0.55) {distance from\\ equilibrium};
+  \foreach \t in {0,1,...,5}
+    \draw (\t,0) -- (\t,-0.03) node[below, font=\scriptsize] {\ifnum\t=0 $0$\else$\t\tau$\fi};
+  \draw (0,1) -- (-0.08,1) node[left, font=\scriptsize] {100\%};
+  \draw[very thick, green!45!black, domain=0:6.3, samples=80]
+       plot (\x, {exp(-\x)});
+  \fill[green!45!black] (1,0.3679) circle (2pt);
+  \node[lab, anchor=west] at (1.15,0.42) {37\% after one $\tau$};
+  \fill[green!45!black] (5,0.0067) circle (2pt);
+  \node[lab, anchor=south] at (5,0.08) {below 1\% after $5\tau$};
+  % the actual time steps
+  \draw[very thick, red!70!black] (8.0,0) -- (8.0,0.55);
+  \node[lab, red!70!black, align=center, anchor=south] at (8.0,0.57)
+       {one time step\\ $\Delta t > 50\,\tau$\\ distance $< 10^{-22}$};
+  \draw[thick, green!45!black] (7.1,0.004) -- (10.2,0.004);
+\end{tikzpicture}
+\caption{Exact collision, Eq.~\eqref{eq:collide}. Each population's
+distance from equilibrium decays as $e^{-t/\tau}$. One time step lies
+far off this scale (red mark), so by the end of every collision the
+populations are at equilibrium.}
+\label{fig:collide}
+\end{figure}
+
+% ---------------------------------------------------------------------------
+\subsection{Time stepping}
+\label{sec:rk}
+% ---------------------------------------------------------------------------
+
+One stage on its own, a forward step and a collision, is only first
+order in time. The three-stage strong-stability-preserving Runge--Kutta
+method (SSP-RK3) of Shu and Osher~\cite{shu1988} combines three stages
+to reach third order. Writing $C[\,\cdot\,]$ for the collision of
+Eq.~\eqref{eq:collide}, one time step from $f^{n}$ (at time $t^{n}$) to
+$f^{n+1}$ (at $t^{n} + \Delta t$) is
+\begin{align}
+  f^{(1)}   &= C\!\left[\, f^{n} + \Delta t\, L(f^{n}) \,\right], \\
+  f^{(2)}   &= C\!\left[\, \tfrac34 f^{n}
+                + \tfrac14\left(f^{(1)} + \Delta t\, L(f^{(1)})\right) \right], \\
+  f^{n+1}   &= C\!\left[\, \tfrac13 f^{n}
+                + \tfrac23\left(f^{(2)} + \Delta t\, L(f^{(2)})\right) \right].
+\end{align}
+Each line is one stage of Fig.~\ref{fig:flow}: steps 1--5 form the
+bracket from the populations the stage starts from, and step 6 is the
+collision $C$. Stages 2 and 3 each take a step from the previous stage's
+result and average it with $f^{n}$ (Fig.~\ref{fig:rk}). The averages
+have positive weights, so if one forward step keeps density and pressure
+positive, the whole time step does too. That is what
+``strong-stability-preserving'' means, and it is why the time-step limit
+below covers the whole time step.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1.0cm, y=1.0cm, >={Stealth[length=6pt]},
+                    lab/.style={font=\small}]
+  % time axis
+  \foreach \x/\t in {0/{t^{n}}, 3.6/{t^{n}+\frac12\Delta t}, 7.2/{t^{n}+\Delta t}} {
+    \draw[dashed, gray!50] (\x,-0.55) -- (\x,4.1);
+    \node[lab] at (\x,-0.9) {$\t$};
+  }
+  \draw[->] (-0.3,-0.55) -- (8.0,-0.55) node[right, lab] {time};
+  \node[lab, anchor=south] at (0,4.1) {$f^{n}$};
+  % stage 1
+  \node[lab, anchor=east] at (-0.35,3.6) {Stage 1};
+  \draw[->, very thick, blue!70!black] (0,3.6) -- (7.1,3.6);
+  \node[lab, blue!70!black, above] at (2.2,3.65) {full step from $f^{n}$};
+  % stage 2
+  \node[lab, anchor=east] at (-0.35,1.8) {Stage 2};
+  \draw[->, very thick, blue!70!black] (0,1.8) -- (3.5,1.8);
+  \node[lab, blue!70!black, above] at (1.7,1.85) {$\frac34 f^{n}$};
+  \draw[->, thick, dashed, orange!85!black] (7.2,3.6) --
+        node[pos=0.55, above, sloped, font=\scriptsize] {$\frac14 \times$ step from $f^{(1)}$} (3.7,1.85);
+  % stage 3
+  \node[lab, anchor=east] at (-0.35,0.0) {Stage 3};
+  \draw[->, very thick, blue!70!black] (0,0.0) -- (7.1,0.0);
+  \node[lab, blue!70!black, above] at (1.7,0.05) {$\frac13 f^{n}$};
+  \draw[->, thick, dashed, orange!85!black] (3.6,1.8) --
+        node[pos=0.55, below, sloped, font=\scriptsize] {$\frac23 \times$ step from $f^{(2)}$} (7.1,0.06);
+  % points
+  \foreach \x/\y in {0/3.6, 0/1.8, 0/0}
+    \fill (\x,\y) circle (2.4pt);
+  \fill[red!70!black] (7.2,3.6) circle (2.8pt) node[right, lab, xshift=2pt] {$f^{(1)}$};
+  \fill[red!70!black] (3.6,1.8) circle (2.8pt) node[below left, lab] {$f^{(2)}$};
+  \fill[red!70!black] (7.2,0.0) circle (2.8pt) node[right, lab, xshift=2pt] {$f^{n+1}$};
+\end{tikzpicture}
+\caption{The three stages of one SSP-RK3 time step. Stage 1 is one full
+step from $f^{n}$. Stages 2 and 3 each take one step from the previous
+stage's result (orange, dashed) and average it with $f^{n}$ (blue), with
+the weights shown. Red points are the stage results, placed at the time
+each one represents. Every stage ends with a collision, so each red
+point is at equilibrium.}
+\label{fig:rk}
+\end{figure}
+
+\paragraph{Size of the time step.}
+When $\alpha$ is at least the fastest wave speed, the first-order
+scheme keeps density and pressure positive for
+$\Delta t \le 1/[2\alpha(1/\Delta x + 1/\Delta y)]$~\cite{hu2013}. The
+solver uses $\mathrm{CFL} = 0.8$ times this limit:
+\begin{equation}
+  \Delta t = \frac{\mathrm{CFL}}{2\alpha\left(\dfrac{1}{\Delta x}
+             + \dfrac{1}{\Delta y}\right)} .
+\end{equation}
+The time step is set by $\alpha$, not by the speed of the flow: no
+particle may travel more than a fraction of a cell in one step. Since
+$\alpha$ and the cells never change, $\Delta t$ is the same for every
+step of a run: $1.7\times10^{-3}$ on grid A and $2.6\times10^{-4}$ on
+grid D. Here $\alpha$ is below the fastest wave speed
+(Section~\ref{sec:split}), so the positivity guarantee does not apply.
+The fastest wave, at speed $|u_x| + a = 4.04$, still crosses only about
+0.36 of a cell per step on every grid.
+
+% ---------------------------------------------------------------------------
+\subsection{Run length, steady state and summary}
+\label{sec:runlength}
+% ---------------------------------------------------------------------------
+
+Every run was advanced a fixed ten flow-throughs from the freestream,
+with the WENO weights frozen at two. After the freeze the residual, the
+mean of $|\partial\rho/\partial t|$ over all cells, falls by about a
+factor of 1000 every two flow-throughs. On grid A it stood at
+$8\times10^{-6}$ after five flow-throughs and near
+$2\times10^{-10}$ after eight; ten is the smallest round number that
+reaches round-off. There it ended at $1.1\times10^{-12}$
+(Table~\ref{tab:runs}, Appendix~\ref{app:tables}). Running five more
+flow-throughs changed the grid A fields by at most $2\times10^{-6}$, far
+below the errors measured in Section~\ref{sec:results}.
+
+Every step that decides the answer works on the nine populations.
+Density, velocity and temperature are computed from them in three places
+only: to build $\feq$ in the collision, for the positivity check, and
+for output (the final results, and the density in the residual). Apart
+from the collision, the populations are linked only by the shared WENO
+weights, the shared limiter factor $\phi$, and, at the wall, the mirror
+ghost cells, which fill each population from its reflected partner. All
+of these are computed from the populations too. The solver is therefore
+a discrete Boltzmann method from start to finish.
+
+% ===========================================================================
+\section{Error Measures}
+\label{sec:errors}
+% ===========================================================================
+
+The exact solution of Section~\ref{sec:exact} is known at every point, so
+the error can be measured everywhere. Each solution is compared with it
+as a relative error at every point, and these errors are averaged in
+norms over three regions. Every measure is applied in the same way to the
+DBM solution and to WIND's. A few measures of the shock and the wall layer
+are defined where the results first use them.
+
+% ---------------------------------------------------------------------------
+\subsection{Error at a point}
+\label{sec:pointerr}
+% ---------------------------------------------------------------------------
+
+Four quantities are compared: pressure $p$, density $\rho$, temperature
+$T$ and velocity magnitude $|V| = |\uu|$, each relative to the
+freestream. In the rotated frame the exact shock is the line
+$y = x\tan\sigma$, with $\sigma = \beta - \theta = 21.94^\circ$. The exact
+value $q_{\text{ex}}$ of a quantity $q$ is therefore $q_2$ behind the
+shock ($x > 0$ and $y < x\tan\sigma$) and $q_\infty$ elsewhere: the
+values of Table~\ref{tab:exact} (for $|V|$, $U_2 \approx 2.549$ and
+$U_\infty \approx 2.958$). The error is relative,
+\begin{equation}
+  e = \frac{q}{q_{\text{ex}}} - 1 ,
+  \label{eq:err}
+\end{equation}
+so $e = 0.01$ means 1\% off; results are given in percent.
+
+For the DBM solver, $q$ is a cell average and $(x, y)$ the cell centre.
+For WIND, $q$ is the value at a grid point and $(x, y)$ that point,
+rotated into our frame. Comparing cell averages with point values is
+fair here because the exact flow is uniform on each side of the shock,
+so its average over a cell equals its value at the centre. The only
+exceptions are the cells cut by the shock line. They lie inside the
+shock band of Section~\ref{sec:regions}, where any captured solution is
+far off anyway.
+
+% ---------------------------------------------------------------------------
+\subsection{Norms}
+\label{sec:norms}
+% ---------------------------------------------------------------------------
+
+Over a region $\mathcal{R}$ holding the points $k = 1, \dots, N$ (cell
+centres or grid points), the errors are averaged with area weights:
+\begin{equation}
+  L_2 = \left(\frac{\sum_{k=1}^{N} e_k^2\,A_k}{\sum_{k=1}^{N} A_k}\right)^{1/2},
+  \label{eq:L2}
+\end{equation}
+where $A_k$ is the area that point $k$ stands for. The norm is then an
+average over the region itself, $L_2^2 \approx
+|\mathcal{R}|^{-1}\int_{\mathcal{R}} e^2\,dA$ with $|\mathcal{R}|$ the
+area of the region, so parts of the region where WIND's points are packed
+more closely (Section~\ref{sec:grids}) do not count for more. Our cells
+all have area $\Delta x\,\Delta y$, so for the DBM solver $L_2$ is the
+plain root-mean-square error. For WIND, $A_k$ is the area around each
+grid point as NASA's error program \texttt{wedgerr.f} computes
+it~\cite{nparc}:
+\begin{equation}
+  A_{i,j} = \bigl|\,\delta_i x\;\delta_j y - \delta_j x\;\delta_i y\,\bigr|,
+  \qquad
+  \delta_i x = \tfrac12\left(x_{i+1,j} - x_{i-1,j}\right),
+  \label{eq:area}
+\end{equation}
+with $i$, $j$ here the indices of WIND's grid points (not populations) and $\delta_i y$, $\delta_j x$,
+$\delta_j y$ alike: about one grid cell centred on the point, or half a
+cell on an edge of the grid, where one-sided differences are used. $L_2$
+is the main measure. The $L_1$ error, the same weighted mean of $|e|$, is
+reported over the whole region for reference, because a shock limits its
+order differently.
+
+% ---------------------------------------------------------------------------
+\subsection{Regions}
+\label{sec:regions}
+% ---------------------------------------------------------------------------
+
+One average over the whole field would mix three kinds of error: at the
+captured shock, in the smooth flow near the wall and tip, and in the
+uniform region behind the shock. Each norm is therefore computed over
+the three regions of Table~\ref{tab:regions} and Fig.~\ref{fig:regions}.
+They are fixed in space, so a finer grid puts more points in the same
+region. Distances to the shock are measured normal to it, by the signed
+distance
+\begin{equation}
+  n = y\cos\sigma - x\sin\sigma ,
+  \label{eq:ndist}
+\end{equation}
+which is positive ahead of the shock.
+
+The whole region stops short of our right and top edges
+($x \approx 1.0$, $y \approx 0.6$~ft), so the cells next to those
+boundaries are left out; it is also the region over which the grids were
+matched (Section~\ref{sec:grids}). The band removed for the no-shock
+region must hold the whole captured shock on every grid: 0.05~ft is about
+three cell heights of grid~A and twenty of grid~D on each side, while a
+captured shock is a few cells wide. For $x < 0.05/\sin\sigma \approx
+0.13$~ft the band reaches the wall, so the tip is removed with the shock.
+The plateau is the middle of the uniform region, where the exact flow is
+one constant state and a scheme's accuracy away from the shock can show.
+Its 20\% margins keep it away from the shock and the wall, and its left
+edge, $x = 0.4$~ft, away from the tip. This keeps out most of the thin
+layer of error that both codes leave along the wall, but not the layer's
+tail near $x = 0.4$~ft.
+
+\paragraph{Shape of the plateau.}
+Fig.~\ref{fig:plateaushape} shows how the plateau is built and why it has
+this shape.
+
+\emph{The edges (panel a).} The plateau is meant to be the middle part
+of the uniform flow behind the shock. At a given $x$, that uniform flow
+fills the height from the wall, $y = 0$, up to the exact shock,
+$y = y_s(x) = x\tan\sigma$. The plateau keeps the middle 60\% of this
+height: it starts 20\% of the way up and stops at 80\%. Its bottom edge
+is therefore $y = 0.2\,y_s$ and its top edge $y = 0.8\,y_s$.
+
+The shock height grows in proportion to $x$: it is 0.161~ft at
+$x = 0.4$~ft and 0.383~ft at $x = 0.95$~ft. So 20\% and 80\% of it also
+grow in proportion to $x$, and each edge is a straight line through the
+wedge tip, like the wall and the shock themselves. The four lines fan
+out from the tip at different slopes:
+\begin{itemize}
+  \item the top edge rises at $17.9^\circ$ and the shock at $21.9^\circ$,
+    so the top edge is not parallel to the shock;
+  \item the bottom edge rises at $4.6^\circ$ and the wall is flat, so the
+    bottom edge is not flat.
+\end{itemize}
+The two ends are vertical cuts. The left end, $x = 0.4$~ft, keeps the
+plateau away from the tip, where the shock is close to the wall. The
+right end, $x = 0.95$~ft, is the right edge of the whole region.
+
+\emph{The overlap with the shock band (panel b).} The band is built
+differently. Its edges are parallel to the shock, at a fixed 0.05~ft on
+each side. The plateau's top edge converges on the shock towards the
+tip, so its distance from the shock changes along the wedge. Measured
+normal to the shock, that distance is $0.2\,x\sin\sigma$: 0.030~ft at
+$x = 0.4$~ft and 0.071~ft at $x = 0.95$~ft. Where it is less than
+0.05~ft, the top edge lies inside the band. That happens for
+$x < 0.67$~ft and gives the thin overlap in panel (b), deepest at
+$x = 0.4$~ft, 0.020~ft inside the band.
+
+\emph{What the overlap means.} The band is wider than the captured shock,
+because it was sized to hold the shock on every grid. On grid~D the
+overlap is still about 11 cell heights from the exact shock, while the
+captured shock is about two cells wide, so it holds no part of the shock.
+On grid~A the same 0.030~ft is under two cell heights, so there the
+plateau's top corner may hold part of the captured shock.
+
+A plateau with edges at fixed distances, parallel to the wall and to the
+band, would avoid the overlap. That is an equally valid choice; the
+results in this report use the fractional edges described here.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=12.5, >={Stealth[length=5pt]},
+                    lab/.style={font=\footnotesize}]
+  \def\ts{0.40291}   % tan(sigma), sigma = beta - theta = 21.94 deg
+  \def\bh{0.05391}   % half-width of the band, vertically: 0.05/cos(sigma)
+  % wedge (solid) below the face
+  \fill[gray!30] (0,-0.035) rectangle (1.0,0);
+  \draw[very thick] (0,0) -- (1.0,0);
+  \node[font=\scriptsize] at (0.62,-0.0175) {wedge face};
+  % shock band |n| <= 0.05 ft, clipped to the whole region
+  \begin{scope}
+    \clip (0,0) rectangle (0.95,0.55);
+    \fill[red!13] (-0.1,{-0.1*\ts-\bh}) -- (1.1,{1.1*\ts-\bh})
+               -- (1.1,{1.1*\ts+\bh}) -- (-0.1,{-0.1*\ts+\bh}) -- cycle;
+    \draw[red!55!black, densely dashed] (-0.1,{-0.1*\ts-\bh}) -- (1.1,{1.1*\ts-\bh});
+    \draw[red!55!black, densely dashed] (-0.1,{-0.1*\ts+\bh}) -- (1.1,{1.1*\ts+\bh});
+  \end{scope}
+  % plateau
+  \filldraw[fill=blue!22, fill opacity=0.75, draw=blue!70!black, thick]
+       (0.4,{0.2*0.4*\ts}) -- (0.95,{0.2*0.95*\ts})
+    -- (0.95,{0.8*0.95*\ts}) -- (0.4,{0.8*0.4*\ts}) -- cycle;
+  \node[lab, blue!70!black] at (0.73,0.155) {plateau};
+  % whole region
+  \draw[thick] (0,0) rectangle (0.95,0.55);
+  \node[lab, anchor=north west] at (0.01,0.545) {whole region};
+  % exact shock
+  \draw[very thick, red!70!black] (0,0) -- (0.95,{0.95*\ts});
+  \node[lab, red!70!black, anchor=south east] at (0.355,{0.355*\ts+0.058})
+       {exact shock, $y = x\tan\sigma$};
+  \draw (0.2,0) arc[start angle=0, end angle=21.945, radius=0.2];
+  \node[lab] at ({0.225*cos(9)},{0.225*sin(9)}) {$\sigma$};
+  % band width, normal to the shock
+  \draw[|<->|, thin] ({0.58+0.05*0.37370},{0.58*\ts-0.05*0.92755})
+                  -- ({0.58-0.05*0.37370},{0.58*\ts+0.05*0.92755});
+  \node[lab, anchor=south east, align=right] at (0.56,0.27)
+       {shock band\\ $|n| \le 0.05$~ft};
+  % NASA's cut at x = 0.8 ft (vertical in NASA's frame), leaning 15 deg downstream here
+  \draw[thick, green!45!black, dash pattern=on 4pt off 2pt]
+       ({0.8/cos(15)},0) -- ({0.8/cos(15)+0.5946*tan(15)},0.5946);
+  \node[lab, green!45!black, anchor=south] at ({0.8/cos(15)+0.5946*tan(15)},0.5946)
+       {cut, $x = 0.8$~ft in NASA's frame};
+  % plateau edges, marked on the right
+  \foreach \f/\t in {0.2/{0.2\,y_s}, 0.8/{0.8\,y_s}, 1.0/{y_s}}
+    {\draw (0.95,{\f*0.95*\ts}) -- (0.962,{\f*0.95*\ts});
+     \node[lab, anchor=west] at (0.962,{\f*0.95*\ts}) {$\t$};}
+  % axis values
+  \foreach \x/\t in {0/0, 0.4/0.4, 0.95/0.95}
+    {\draw (\x,-0.035) -- (\x,-0.045);
+     \node[lab, below] at (\x,-0.045) {$\t$};}
+  \draw[densely dotted, gray] (0.4,0) -- (0.4,{0.2*0.4*\ts});
+  \node[lab, left] at (0,0) {$0$};
+  \node[lab, left] at (0,0.55) {$0.55$};
+  \node[lab] at (0.475,-0.1) {$x$ along the wedge face (ft, rotated frame)};
+  \node[lab, rotate=90] at (-0.075,0.275) {$y$ (ft)};
+\end{tikzpicture}
+\caption{The three error regions of Table~\ref{tab:regions} in the
+rotated frame, drawn to scale: the whole region (rectangle), the shock
+band removed for the no-shock region (shaded), and the plateau (blue).
+The green dashed line is the cut at $x = 0.8$~ft in NASA's frame, used
+for the profile figures and for the shock width along the cut.}
+\label{fig:regions}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=13, >={Stealth[length=4pt]},
+                    lab/.style={font=\footnotesize}]
+  \def\ts{0.40291}   % tan(sigma)
+  % wedge (solid) below the face
+  \fill[gray!30] (0,-0.03) rectangle (0.95,0);
+  \draw[very thick] (0,0) -- (0.95,0);
+  \node[font=\scriptsize] at (0.2,-0.015) {wedge face (wall), $y = 0$};
+  % uniform flow behind the shock (exact)
+  \fill[gray!12] (0,0) -- (0.95,0) -- (0.95,{0.95*\ts}) -- cycle;
+  % plateau
+  \fill[blue!22] (0.4,{0.08*\ts}) -- (0.95,{0.19*\ts})
+              -- (0.95,{0.76*\ts}) -- (0.4,{0.32*\ts}) -- cycle;
+  \node[lab, blue!70!black] at (0.74,0.17) {plateau};
+  % its edges: lines from the tip (dashed where outside the plateau)
+  \foreach \f in {0.2,0.8} {
+    \draw[blue!70!black, densely dashed] (0,0) -- (0.4,{\f*0.4*\ts});
+    \draw[blue!70!black, thick] (0.4,{\f*0.4*\ts}) -- (0.95,{\f*0.95*\ts});}
+  \draw[blue!70!black, thick] (0.4,{0.08*\ts}) -- (0.4,{0.32*\ts});
+  \draw[blue!70!black, thick] (0.95,{0.19*\ts}) -- (0.95,{0.76*\ts});
+  % exact shock
+  \draw[very thick, red!70!black] (0,0) -- (0.95,{0.95*\ts});
+  % edge labels
+  \node[lab, red!70!black, anchor=south east] at (0.56,{0.56*\ts+0.012})
+       {exact shock, $y = y_s = x\tan\sigma$ (rises at $21.9^\circ$)};
+  \node[lab, gray!40!black, rotate=19.9] at (0.74,{0.9*0.74*\ts+0.002}) {uniform flow};
+  \node[lab, blue!70!black, anchor=north west] at (0.47,{0.8*0.47*\ts-0.006})
+       {top edge, $y = 0.8\,y_s$ ($17.9^\circ$)};
+  \node[lab, blue!70!black, anchor=north west] at (0.55,{0.2*0.55*\ts-0.005})
+       {bottom edge, $y = 0.2\,y_s$ ($4.6^\circ$)};
+  % the 20/60/20 split of the height, on the right at x = 0.95 ft
+  \draw[gray!50!black] (0.975,0) -- (0.975,{0.95*\ts});
+  \foreach \f in {0,0.2,0.8,1.0}
+    {\draw[gray!50!black] (0.968,{\f*0.95*\ts}) -- (0.982,{\f*0.95*\ts});
+     \draw[gray!50!black, densely dotted] (0.95,{\f*0.95*\ts}) -- (0.968,{\f*0.95*\ts});}
+  \node[lab, anchor=west] at (0.985,{0.1*0.95*\ts}) {20\%};
+  \node[lab, anchor=west] at (0.985,{0.5*0.95*\ts}) {60\%};
+  \node[lab, anchor=west] at (0.985,{0.9*0.95*\ts}) {20\%};
+  \node[lab, anchor=south, align=center] at (0.975,{0.95*\ts+0.008})
+       {$y_s = 0.383$ ft};
+  % tip note
+  \draw[->, thin] (0.06,0.15) -- (0.008,0.006);
+  \node[lab, anchor=south, align=center] at (0.06,0.15) {all four lines\\ start at the tip};
+  % axis values
+  \foreach \x/\t in {0/0, 0.4/0.4, 0.95/0.95}
+    {\draw (\x,-0.03) -- (\x,-0.04);
+     \node[lab, below] at (\x,-0.04) {$\t$};}
+  \node[lab] at (0.475,-0.085) {$x$ along the wedge face (ft, rotated frame)};
+  \node[font=\small\bfseries, anchor=north west] at (-0.02,0.42) {(a)};
+\end{tikzpicture}
+
+\vspace{1.2em}
+
+\begin{tikzpicture}[scale=24, >={Stealth[length=4pt]},
+                    lab/.style={font=\footnotesize}]
+  \def\ts{0.40291}   % tan(sigma)
+  \def\bh{0.05391}   % band half-width, vertically: 0.05/cos(sigma)
+  \def\sn{0.37372}   % sin(sigma)
+  \def\cs{0.92755}   % cos(sigma)
+  \begin{scope}
+    \clip (0.36,0.07) rectangle (0.84,0.37);
+    % shock band
+    \fill[red!13] (0.3,{0.3*\ts-\bh}) -- (0.9,{0.9*\ts-\bh})
+               -- (0.9,{0.9*\ts+\bh}) -- (0.3,{0.3*\ts+\bh}) -- cycle;
+    \draw[red!55!black, densely dashed] (0.3,{0.3*\ts-\bh}) -- (0.9,{0.9*\ts-\bh});
+    \draw[red!55!black, densely dashed] (0.3,{0.3*\ts+\bh}) -- (0.9,{0.9*\ts+\bh});
+    % plateau (its top part)
+    \fill[blue!22, fill opacity=0.8] (0.4,0) -- (0.9,0) -- (0.9,{0.72*\ts}) -- (0.4,{0.32*\ts}) -- cycle;
+    \draw[blue!70!black, thick] (0.4,0) -- (0.4,{0.32*\ts}) -- (0.9,{0.72*\ts});
+    % overlap: top edge inside the band, x < 0.67 ft
+    \fill[violet!55] (0.4,{0.4*\ts-\bh}) -- (0.4,{0.32*\ts}) -- (0.66896,{0.8*0.66896*\ts}) -- cycle;
+    \draw[densely dotted] (0.66896,0.07) -- (0.66896,{0.8*0.66896*\ts});
+    % exact shock
+    \draw[very thick, red!70!black] (0.3,{0.3*\ts}) -- (0.9,{0.9*\ts});
+  \end{scope}
+  \draw (0.36,0.07) rectangle (0.84,0.37);
+  % band half-width, normal to the shock (upper side)
+  \draw[<->, thin] (0.62,{0.62*\ts}) -- ({0.62-0.05*\sn},{0.62*\ts+0.05*\cs});
+  \node[lab, anchor=east, align=right] at ({0.62-0.05*\sn-0.004},{0.62*\ts+0.05*\cs})
+       {band: 0.05 ft\\ on each side, everywhere};
+  % top edge to shock, normal: 0.2 x sin(sigma)
+  \draw[<->, thin] (0.4,{0.32*\ts}) -- ({0.4-0.0299*\sn},{0.32*\ts+0.0299*\cs});
+  \node[lab, anchor=west] at (0.402,{0.32*\ts+0.019}) {0.030 ft};
+  \draw[<->, thin] (0.8,{0.64*\ts}) -- ({0.8-0.0598*\sn},{0.64*\ts+0.0598*\cs});
+  \node[lab, anchor=east] at (0.786,{0.64*\ts+0.024}) {0.060 ft};
+  % labels
+  \node[lab, red!70!black, anchor=south west] at (0.37,{0.37*\ts+0.058}) {shock band};
+  \node[lab, red!70!black, anchor=south east] at (0.835,{0.835*\ts+0.008}) {exact shock};
+  \node[lab, blue!70!black, anchor=north west, align=left] at (0.685,0.19)
+       {top edge, $y = 0.8\,y_s$:\\ $0.2\,x\sin\sigma$ from the shock};
+  \node[lab, blue!70!black] at (0.6,0.11) {plateau};
+  \draw[->, thin] (0.47,0.19) -- (0.45,0.125);
+  \node[lab, violet!70!black, anchor=south] at (0.47,0.19) {overlap};
+  \node[lab, anchor=north] at (0.4,0.07) {$x = 0.4$};
+  \node[lab, anchor=north] at (0.66896,0.07) {$x = 0.67$};
+  \node[font=\small\bfseries, anchor=north west] at (0.362,0.368) {(b)};
+\end{tikzpicture}
+\caption{How the plateau's edges are set, drawn to scale in the rotated
+frame. (a)~At every $x$ the plateau keeps the middle 60\% of the height
+from the wall to the exact shock. Its edges are therefore lines from the
+tip at 20\% and 80\% of the shock height, at slopes between those of the
+wall and the shock. (b)~Close-up of the top edge. The shock band has a
+fixed half-width of 0.05~ft, while the top edge's distance from the
+shock, $0.2\,x\sin\sigma$, grows along the wedge. For $x < 0.67$~ft it
+is less than 0.05~ft, and the top edge lies inside the band (violet).}
+\label{fig:plateaushape}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\caption{The three error regions, in the rotated frame (ft). $y_s(x) =
+x\tan\sigma$ is the local shock height and $n$ the normal distance to the
+exact shock, Eq.~\eqref{eq:ndist}. A point is in a region if its cell
+centre (DBM) or grid point (WIND) is. For $x < 0.67$~ft the plateau's
+top edge lies inside the band (Section~\ref{sec:regions}), so the plateau
+is not quite a subset of the no-shock region.}
+\label{tab:regions}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{1.8cm}>{\raggedright\arraybackslash}p{5.4cm}>{\raggedright\arraybackslash}p{7.0cm}@{}}
+\toprule
+Region & Definition & What it measures \\
+\midrule
+Whole    & $0 \le x \le 0.95$, $0 \le y \le 0.55$
+         & The overall error, shock included; dominated by the shock \\
+No shock & Whole, less the band $|n| \le 0.05$
+         & The error of the smooth flow, wall included \\
+Plateau  & $0.4 < x < 0.95$, $0.2\,y_s(x) < y < 0.8\,y_s(x)$
+         & How well the uniform state behind the shock is held \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ---------------------------------------------------------------------------
+\subsection{Cell size and observed order}
+\label{sec:order}
+% ---------------------------------------------------------------------------
+
+Each norm is plotted against the cell size $h$, the square root of the
+mean of the areas $A_k$ over the whole region: $\sqrt{\Delta x\,\Delta
+y}$ for our cells (Table~\ref{tab:grids}), and from Eq.~\eqref{eq:area}
+for WIND. The two agree to within about 1\% on every grid, and each
+code's errors are plotted against its own $h$. If $L_2 = C h^{r}$ with a
+constant $C$, two grids with cell sizes $h_1 > h_2$ give the
+\emph{observed order}
+\begin{equation}
+  r = \frac{\ln\bigl[L_2(h_1)/L_2(h_2)\bigr]}{\ln\left(h_1/h_2\right)} ,
+  \label{eq:order}
+\end{equation}
+computed between consecutive grids (A--B, B--C, C--D) with the actual
+ratio $h_1/h_2$, about 2 but 1.6 for C--D. Halving $h$ divides the error
+by $2^r$: by 2 at first order, by 32 at fifth order. With $L_1$ in place
+of $L_2$ it gives the order of $L_1$.
+
+% ---------------------------------------------------------------------------
+\subsection{Why a captured shock limits the order}
+\label{sec:shockorder}
+% ---------------------------------------------------------------------------
+
+WENO5-Z is fifth order where the flow is smooth (Section~\ref{sec:weno}),
+but in the whole region no shock-capturing scheme can show an order near
+that. A captured shock is not a jump. The scheme spreads it over a band
+of width $\delta = \kappa h$ around the exact shock line, where $\kappa$
+is a number of cells. Inside the band the error is as large as the jump
+itself: for pressure, $e$ runs from about $-0.59$ just behind the exact
+shock line to $+1.47$ just ahead. Refining the grid narrows the band but
+does not shrink that error. Let $\ell$ be the length of the exact shock
+inside the region, and $\overline{e^2}$ the mean of $e^2$ across the
+band, which is of order one and independent of $h$. Outside the band the
+flow is smooth, and the error falls like $h^{r_{\mathrm{s}}}$, where
+$r_{\mathrm{s}}$ is the order of the scheme there. Splitting the integral
+for $L_2^2$ into the band and the rest gives
+\begin{equation}
+  L_2^2 \approx \frac{1}{|\mathcal{R}|}\left(\overline{e^2}\,\ell\,\kappa\,h
+        + \int_{\text{outside the band}} e^2\,dA\right)
+        = C_1\,h + C_2\,h^{2r_{\mathrm{s}}},
+  \label{eq:L2shock}
+\end{equation}
+where $C_1$ stays constant as long as the shock is about the same number
+of cells wide on every grid. For any $r_{\mathrm{s}} > 1/2$ the first
+term wins as $h$ shrinks:
+\begin{equation}
+  L_2 \approx \sqrt{C_1}\,h^{1/2}, \qquad
+  L_1 \approx \frac{\overline{|e|}\,\ell\,\kappa}{|\mathcal{R}|}\,h ,
+  \label{eq:L1shock}
+\end{equation}
+where $\overline{|e|}$ is the mean of $|e|$ across the band (the $L_1$
+result needs $r_{\mathrm{s}} > 1$). So whenever the region contains the
+shock, $L_2$ tends to order $1/2$ and $L_1$ to order 1, whatever the
+formal order of the scheme. Even the exact cell averages would behave
+this way: a cell cut by the shock line holds an average between the two
+states, while the exact value at its centre is one of them.
+
+This has two consequences. First, the observed order in the whole region
+says nothing about the accuracy of the smooth flow; the no-shock region
+and the plateau exist to measure that. Second, the whole-region error
+still compares the two codes' shocks. At order $1/2$ its size grows with
+$\sqrt{\kappa\,\overline{e^2}}$, so a code that captures the shock in
+fewer cells has a smaller whole-region error, however accurate it is
+elsewhere.
+
+The argument does not need the error to be a shock. Any layer of error
+that is a fixed number of cells thick, and whose strength does not fall
+as the grid is refined, gives $L_2^2 \propto h$ in the same way, and so
+limits $L_2$ to order $1/2$.
+
+% ===========================================================================
+\section{Results}
+\label{sec:results}
+% ===========================================================================
+
+This section compares the DBM solver with the exact solution and with
+WIND on the four matched grids. Errors are in percent of the exact value,
+and numbers are for grid D, the finest grid, unless stated otherwise.
+
+% ---------------------------------------------------------------------------
+\subsection{The flow field and shock angle}
+\label{sec:field}
+% ---------------------------------------------------------------------------
+
+Both codes put the shock on the exact line. For the DBM, the angle is
+measured from the height at which the pressure is halfway through the
+exact jump, $p = (1 + p_2/p_1)/2$, found by linear interpolation in each
+column of our cells with $0.3 < x < 0.95$~ft. A least-squares line
+through these points, plus $\theta = 15^\circ$, gives the shock angle in
+NASA's frame. On grids A to D it is $36.9468^\circ$, $36.9485^\circ$,
+$36.9444^\circ$ and $36.9448^\circ$, against the exact $36.9449^\circ$:
+within $0.004^\circ$ on every grid and within $0.0001^\circ$ on grid D.
+WIND's shock sits within a quarter of a cell of the exact line
+(Section~\ref{sec:shock}).
+
+In the DBM Mach field (Fig.~\ref{fig:machD}) the region behind the shock
+has one colour from the tip to the outflow, and the shock is a thin band
+on the exact line. WIND's has the same shock and uniform region, plus
+three small features: a patch of lower Mach number on the wall just
+behind the tip, short streaks of lower Mach number just behind the shock
+up to about $x = 0.15$~ft, and a thin line of higher Mach number along
+the wall. On the coarser grids these features are larger (not shown).
+
+\begin{figure}[!tb]
+\centering
+\includegraphics[width=\textwidth]{res_grid_D_mach.png}
+\caption{Mach number on grid D in the rotated frame, DBM (left) and WIND
+(right), with the exact shock dashed. The exact Mach number is 2.5 ahead
+of the shock and $M_2 = 1.874$ behind it. WIND's grid does not cover the
+white corner at lower left, which lies ahead of the tip and below NASA's
+$x$ axis.}
+\label{fig:machD}
+\end{figure}
+
+\paragraph{Profiles along a cut.}
+\label{sec:cut}
+The profile figures follow the line $x = 0.8$~ft in NASA's frame (green
+in Fig.~\ref{fig:regions}), from the wedge surface at $y = 0.214$~ft,
+across the exact shock at $y = 0.8\tan\beta = 0.602$~ft, to
+$y = 0.83$~ft. Both codes' values are interpolated linearly onto points a
+quarter of the smaller cell side apart. Along this cut both codes sit on
+the exact values (Fig.~\ref{fig:cutD}), with the jump at the exact shock.
+At this scale they differ only at the shock, where the DBM profile rises
+over a slightly longer distance and is followed by a small ripple in
+pressure (Section~\ref{sec:plateau}), and next to the wall, in a thin
+layer of error that both codes share: the wall entropy layer
+(Section~\ref{sec:wall}).
+
+\begin{figure}[!tb]
+\centering
+\includegraphics[width=\textwidth]{res_grid_D_cut_x0.80.png}
+\caption{Pressure, density, temperature and velocity magnitude along the
+cut at $x = 0.8$~ft on grid D: exact solution (black), DBM (solid) and
+WIND (dashed), each divided by its freestream value. The wedge surface is
+at the left edge of each plot; the dotted line marks the exact shock.}
+\label{fig:cutD}
+\end{figure}
+
+% ---------------------------------------------------------------------------
+\subsection{Accuracy behind the shock}
+\label{sec:plateau}
+% ---------------------------------------------------------------------------
+
+In the plateau on grid D, the DBM $L_2$ errors are 2.0, 3.8 and 2.2
+times lower than WIND's in density, temperature and $|V|$, and WIND's
+pressure error is 1.37 times lower (Table~\ref{tab:keyD}). The DBM is
+lower in density, temperature and $|V|$ on every grid, and in pressure
+only on grid A.
+
+The \emph{worst cell} is the largest error on the plateau, $E_{\max} =
+\max_{k \in \text{plateau}} |e_k|$. It shows whether any single point is
+off, for example through a wiggle left by the shock, which an average
+can hide. On grid D WIND's worst cell is 2.4, 5.2 and 4.0 times ours in
+density, temperature and $|V|$, but ours is 2.4 times WIND's in pressure
+($0.212\%$ against $0.089\%$). The largest gap is on grid A, where
+WIND's worst cell is off by $8.539\%$ in pressure and the DBM worst cell
+by $0.752\%$.
+
+\begin{table}[htbp]
+\centering
+\caption{Grid-D summary: $L_2$ error in percent of the exact value over
+the three regions of Table~\ref{tab:regions}, and the worst cell on the
+plateau. \emph{Ratio}: WIND's error divided by DBM's, from the unrounded
+values; below 1 where WIND's error is lower. All grids:
+Table~\ref{tab:conv} (Appendix~\ref{app:tables}).}
+\label{tab:keyD}
+\label{tab:plateau}
+\footnotesize
+\setlength{\tabcolsep}{3.3pt}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{@{}lccccccccccccc@{}}
+\toprule
+ & \multicolumn{3}{c}{Whole, $L_2$} & \multicolumn{3}{c}{No shock, $L_2$}
+ & \multicolumn{3}{c}{Plateau, $L_2$} & \multicolumn{3}{c}{Plateau, worst cell} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-10}\cmidrule(l){11-13}
+ & DBM & WIND & Ratio & DBM & WIND & Ratio & DBM & WIND & Ratio & DBM & WIND & Ratio \\
+\midrule
+$p$    & 3.11  & 2.67  & 0.86 & 0.0163 & 0.0122 & 0.75 & 0.0309 & 0.0226 & 0.73 & 0.212 & 0.089 & 0.42 \\
+$\rho$ & 2.00  & 1.76  & 0.88 & 0.0903 & 0.1345 & 1.49 & 0.0233 & 0.0469 & 2.0  & 0.148 & 0.356 & 2.4 \\
+$T$    & 0.879 & 0.782 & 0.89 & 0.0902 & 0.1344 & 1.49 & 0.0115 & 0.0441 & 3.8  & 0.068 & 0.352 & 5.2 \\
+$|V|$  & 0.426 & 0.404 & 0.95 & 0.0300 & 0.0887 & 3.0  & 0.0141 & 0.0304 & 2.2  & 0.063 & 0.249 & 4.0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The error along the cut shows where the two codes differ
+(Fig.~\ref{fig:errD}). The error figures leave out a grey band within
+$4\max(\Delta x, \Delta y)$ of the exact shock, where any captured shock
+is far off and would hide everything else. Between the wall layer and
+the shock, the DBM error is a ripple that grows towards the shock. In
+pressure it reaches about $0.3\%$ a few cells below the grey band, where
+WIND's error stays below $0.1\%$; it is smaller in density and
+temperature. In the last two cells before the band the pressure error of
+both codes dips, to $-0.44\%$ for the DBM and $-0.46\%$ for WIND, just
+behind their captured shocks.
+
+\begin{figure}[!tb]
+\centering
+\includegraphics[width=\textwidth]{res_grid_D_error_x0.80.png}
+\caption{Error along the cut at $x = 0.8$~ft on grid D, in percent of the
+exact value: DBM (solid) and WIND (dashed). The grey band, within
+$4\max(\Delta x,\Delta y)$ of the exact shock (dotted), is not plotted.
+The wedge surface is at the left edge of each plot.}
+\label{fig:errD}
+\end{figure}
+
+\paragraph{The plateau and the wall layer.}
+Near $x = 0.4$~ft the tail of the wall layer (Section~\ref{sec:wall})
+reaches the bottom edge of the plateau. This matters for WIND, whose
+layer is wider. On grid D the bottom strip of the plateau, between 20\%
+and 35\% of the shock height, holds 73\% to 91\% of WIND's plateau
+$L_2^2$ error in density, temperature and $|V|$, against 6\% to 21\% of
+the DBM's (Table~\ref{tab:platsplit}). Over the middle of the plateau,
+30\% to 70\% of the shock height, the two codes are about equal in
+pressure and $|V|$, and the DBM errors are 1.9 and 2.7 times lower in
+density and temperature. So part of the DBM's plateau advantage is
+WIND's wall layer reaching into the plateau.
+
+\begin{table}[htbp]
+\centering
+\caption{The grid D plateau by height. Bottom strip: share of the
+plateau $L_2^2$ error that lies between 20\% and 35\% of the shock
+height. Middle: $L_2$ error in percent of the exact value between 30\%
+and 70\% of the shock height.}
+\label{tab:platsplit}
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+ & \multicolumn{2}{c}{Bottom strip, share (\%)}
+ & \multicolumn{2}{c}{Middle, $L_2$ (\%)} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+ & DBM & WIND & DBM & WIND \\
+\midrule
+$p$    & 2.5  & 17.2 & 0.0210 & 0.0223 \\
+$\rho$ & 5.6  & 73.0 & 0.0165 & 0.0307 \\
+$T$    & 14.7 & 83.0 & 0.0091 & 0.0246 \\
+$|V|$  & 21.0 & 91.0 & 0.0132 & 0.0134 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{The pressure ripple.}
+Pressure is continuous across the wall layer, so the DBM plateau pressure
+error is not part of it. It is a ripple with zero mean that comes from
+the shock: mean $+0.00001\%$ and standard deviation $0.0309\%$, against
+WIND's $+0.0079\%$ and $0.0213\%$. Along the cut (Fig.~\ref{fig:errD})
+it oscillates over a few cells and grows from below $0.1\%$ at $0.1$~ft
+below the shock to about $0.3\%$ a few cells below the grey band. Over
+the middle of the plateau it is no larger than WIND's error (above); the
+excess lies in the top of the plateau, nearest the shock, which also
+holds the worst cell. The ripple shrinks with the grid: the DBM plateau
+pressure error about halves on each finer grid, from $0.251\%$ on grid A
+to $0.0309\%$ on grid D (Table~\ref{tab:conv}), and its worst cell falls
+from $0.752\%$ to $0.212\%$.
+
+We have not isolated its cause. The likeliest link is to the published
+constants. They fix $\alpha = v_2/\sqrt2 = 2.12$, about half the fastest
+wave speed, $|u_x| + a = 4.04$ ahead of the shock and $3.91$ behind it
+(Section~\ref{sec:split}, Appendix~\ref{app:eq}). The Lax--Friedrichs
+split therefore adds less dissipation than its usual condition asks for,
+and waves that leave the captured shock are damped less than they would
+be with a larger $\alpha$. A ripple that starts at the shock and decays
+away from it fits this, but we have not tested it: $\alpha$ is set by
+the velocity set, so a larger $\alpha$ needs other constants, which this
+study does not use.
+
+\paragraph{Sensitivity to the freeze time.}
+The ripple also depends on when the WENO weights are frozen. Without the
+freeze the shared weights keep flickering and the residual stops falling
+(on grid C it stays between $7.2$ and $7.4\times10^{-2}$ from two
+flow-throughs to four), so a later freeze gives a slightly different
+steady state. On grid C, freezing at four flow-throughs instead of two
+left the shock angle and the mean errors essentially unchanged, and
+raised the worst plateau cell from $0.27\%$ to $0.31\%$ in pressure and
+from $0.21\%$ to $0.23\%$ in density. On the square development grids it
+moved the plateau pressure by up to $0.13\%$ (0.02~ft cells) and
+$0.022\%$ (0.01~ft cells), cell by cell (Appendix~\ref{app:dev}). The
+plateau pressure errors and worst cells carry an uncertainty of this
+size.
+
+% ---------------------------------------------------------------------------
+\subsection{The shock, and why WIND wins over the whole region}
+\label{sec:shock}
+% ---------------------------------------------------------------------------
+
+With the shock included, WIND's $L_2$ errors are lower: on grid D by
+$14.3\%$ in pressure, $11.7\%$ in density, $11.0\%$ in temperature and
+$5.3\%$ in $|V|$. WIND is lower on every grid, except in $|V|$ on grids
+A and B. In $L_1$, which gives the large errors at the shock less weight,
+WIND is lower on grid D only in pressure (Table~\ref{tab:conv}). Two
+effects explain the $L_2$ result, and they overlap.
+The DBM captured shock is 1.22 times wider than WIND's in feet, and
+almost all of that is the grid: in cells the two shocks are nearly the
+same width. Where each captured profile sits relative to the exact shock
+matters as much: with each profile at its best offset the two codes come
+within 5\% of each other.
+
+\paragraph{The whole-region error is the shock error.}
+The \emph{band share} is the part of the whole-region pressure $L_2^2$
+error that lies within 0.05~ft of the exact shock,
+\begin{equation}
+  S = \frac{\sum_{|n_k| \le 0.05} e_k^2\,A_k}{\sum_{\text{whole}} e_k^2\,A_k} .
+  \label{eq:share}
+\end{equation}
+It is at least $99.9\%$ for both codes on every grid except WIND on
+grid A ($94.95\%$). The whole-region $L_2$ error therefore measures each
+code's shock and almost nothing else.
+
+\paragraph{Shock width.}
+With the normalized pressure
+\begin{equation}
+  P = \frac{p/p_\infty - 1}{p_2/p_1 - 1} ,
+  \label{eq:Pnorm}
+\end{equation}
+which is 1 behind the shock and 0 ahead of it, the shock width is the
+distance over which $P$ rises from 0.1 to 0.9, where the profile is steep.
+It is measured normal to the shock on every grid line that runs up from
+the wall with $0.4 \le x \le 0.95$~ft, by linear interpolation in $n$
+for the crossings nearest the exact shock, and averaged over the lines. Dividing each line's width by the mean step in $n$ across the
+shock gives the width in cells: how sharply a scheme captures a shock,
+whatever the grid, and the best estimate of $\kappa$ in
+Eq.~\eqref{eq:L2shock}. Table~\ref{tab:shock} gives the results.
+
+\begin{table}[htbp]
+\centering
+\caption{The captured shock: 10--90\% width of the pressure rise normal
+to the exact shock, averaged over $0.4 \le x \le 0.95$~ft; grid spacing
+normal to the shock, at the shock; and the width in cells.}
+\label{tab:shock}
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+     & \multicolumn{3}{c}{Width (ft)} & \multicolumn{2}{c}{Spacing (ft)}
+     & \multicolumn{2}{c}{Width (cells)} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-6}\cmidrule(l){7-8}
+Grid & DBM & WIND & DBM/WIND & DBM & WIND & DBM & WIND \\
+\midrule
+A & 0.02993 & 0.02296 & 1.30 & 0.01572 & 0.01315 & 1.90 & 1.76 \\
+B & 0.01500 & 0.01211 & 1.24 & 0.00787 & 0.00654 & 1.91 & 1.87 \\
+C & 0.00751 & 0.00617 & 1.22 & 0.00394 & 0.00327 & 1.91 & 1.90 \\
+D & 0.00465 & 0.00380 & 1.22 & 0.00244 & 0.00203 & 1.91 & 1.88 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{The DBM shock is wider because of the grid.}
+On grid D the DBM shock is $0.00465$~ft wide and WIND's $0.00380$~ft, a
+ratio of 1.22 (1.22 to 1.30 on all four grids). Read along the cut at
+$x = 0.8$~ft, the widths are $0.0059$ and $0.0047$~ft: the cut crosses
+the shock at a slant, so a width along it is $1/\cos\beta \approx 1.25$
+times the normal width. The width in feet is the width in cells times the
+spacing across the shock, and almost all of the difference is in the
+spacing:
+\begin{itemize}
+  \item \textbf{Grid.} WIND's spacing across the shock is $0.00203$~ft
+        and ours $0.00244$~ft, 1.20 times larger, on every grid. WIND's
+        wall-normal spacing shrinks with height
+        (Section~\ref{sec:grids}), and the shock lies high in the domain,
+        so WIND's rows are closest together where the shock is. Our cells
+        are uniform and match WIND's \emph{median} spacing.
+  \item \textbf{Scheme.} The DBM shock spans $1.91$ cells and WIND's
+        $1.88$, only $1.6\%$ more; for density, $1.94$ against $1.91$.
+        The DBM width in cells is the same on every grid ($1.90$ to
+        $1.91$). So the DBM scheme (the Lax--Friedrichs split with
+        $\alpha = 2.12$ and WENO5-Z) captures the shock about as
+        sharply, in cells, as WIND's scheme.
+\end{itemize}
+Together, $1.20 \times 1.016 \approx 1.22$, the measured ratio.
+
+\paragraph{From width to $L_2$ error.}
+By Section~\ref{sec:shockorder}, the whole-region $L_2$ error grows like
+the square root of the shock width if the two profiles have the same
+shape, so the grid D width ratio, $0.00465/0.00380 = 1.224$
+(Table~\ref{tab:shock}), predicts an $L_2$ ratio of
+$\sqrt{1.224} = 1.11$. The measured ratios of our whole-region $L_2$
+error to WIND's are 1.17 for pressure, 1.13 for density,
+1.12 for temperature and 1.06 for $|V|$. The width explains most of the
+gap in density and temperature; pressure's gap is larger than the width
+predicts, and that of $|V|$ smaller.
+
+\paragraph{Where the profile sits.}
+Placement matters too: where each profile sits, to a fraction of a cell,
+relative to the exact shock. Move each code's exact shock line normal
+to itself to the offset that minimises its own whole-region $L_2$ error:
+0.19 to 0.34 cells for ours, 0.05 to 0.24 cells for WIND. WIND's errors
+are then $2.3\%$ lower than ours in pressure and $2.0\%$ in density, and
+$1.0\%$ and $5.0\%$ higher in temperature and $|V|$. Our errors are then
+0.95 to 1.02 times WIND's, below the 1.11 that the width alone predicts,
+so the two effects overlap.
+
+% ---------------------------------------------------------------------------
+\subsection{The wall layer}
+\label{sec:wall}
+% ---------------------------------------------------------------------------
+
+Both codes leave the same kind of error along the wall: a thin entropy
+layer, made at the tip, whose strength falls only slowly with the grid.
+In it the density is too low and the temperature too high by about the
+same amount, at the correct pressure. It sets the density and
+temperature errors away from the shock. All measures below are taken
+behind the shock and outside the band.
+
+\paragraph{Strength and shape.}
+Table~\ref{tab:wall} measures the layer. In the \emph{wall bin}, the
+first 0.005~ft above the wall, the mean DBM error is about 1.2 times
+WIND's, at the correct pressure. The \emph{peak} density error, the
+largest $|e|$ near the wall on each grid line up from it, is in the other
+order, because WIND's layer changes sign with height and part of its
+average cancels. The layers also differ in shape. Ours falls off
+monotonically with height; WIND's oscillates (Fig.~\ref{fig:errD}) and
+is wider. The \emph{half-width} is the height at which the error has
+fallen to half the peak.
+
+In neither code does the layer's strength fall much with the grid
+(Fig.~\ref{fig:errall}); mostly the layer thins. WIND's half-width stays
+at 5.03 to 5.26 cells, so it shrinks in proportion to the cells. Ours
+shrinks a little more slowly than the cells, from 3.02 cells on grid A
+to 4.20 on grid D.
+
+\begin{table}[htbp]
+\centering
+\caption{The wall layer behind the shock and outside the band, for
+$0.4 \le x \le 0.95$~ft. Errors in percent of the exact value; entropy
+is $p/\rho^\gamma$. The wall bin is the first 0.005~ft above the wall.}
+\label{tab:wall}
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+ & DBM & WIND \\
+\midrule
+\multicolumn{3}{@{}l}{\emph{Mean error in the wall bin, grid D (\%)}} \\
+\quad Density     & $-0.71$ & $-0.60$ \\
+\quad Temperature & $+0.71$ & $+0.61$ \\
+\quad Pressure    & $0.000$ & $+0.007$ \\
+\quad Entropy     & $+1.00$ & $+0.85$ \\
+\midrule
+\multicolumn{3}{@{}l}{\emph{Peak density error (\%)}} \\
+\quad Grid A & 0.951 & 1.108 \\
+\quad Grid D & 0.752 & 0.992 \\
+\midrule
+\multicolumn{3}{@{}l}{\emph{Half-width, ft (cells)}} \\
+\quad Grid A & 0.0511 (3.02) & 0.0945 (5.26) \\
+\quad Grid D & 0.0110 (4.20) & 0.0158 (5.03) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!tb]
+\centering
+\includegraphics[width=\textwidth]{res_all_grids_error_x0.80.png}
+\caption{Error along the cut at $x = 0.8$~ft on grids A to D, in percent
+of the exact value: DBM (solid) and WIND (dashed), one colour per grid.
+The grey band, four grid-A cells on each side of the exact shock, is not
+plotted. At the wall (left edge) both codes' density and temperature
+errors stay between about $0.6$ and $1.1\%$ on every grid while the
+layer thins. WIND's ripples behind the shock, and the DBM pressure
+ripple next to the grey band, shrink with the grid.}
+\label{fig:errall}
+\end{figure}
+
+\paragraph{Made at the tip.}
+Our entropy error, integrated in $y$ across the layer (up to 60\% of the
+shock height), is $11.26$ to $11.50\times10^{-5}$~ft at every station
+from $x = 0.1$ to $0.95$~ft on grid D. WIND's lines are tilted against
+the wall, so for WIND the entropy error at the wall point is used:
+$+0.848\%$ to $+0.849\%$ from $x = 0.05$ to $0.95$~ft. So on grid D
+neither code adds entropy along the wall downstream of $x = 0.1$~ft; on
+the coarser grids our integral still grows over the first few tenths of
+a foot. The wall is a streamline, so whatever is made where the flow is
+first turned, at the tip, stays next to the wall all the way downstream.
+
+\paragraph{Away from the shock.}
+In the no-shock region the DBM errors are lower than WIND's in density,
+temperature and $|V|$, and WIND's is lower in pressure
+(Table~\ref{tab:keyD}). The \emph{wall share}, the part of the no-shock
+$L_2^2$ error that lies behind the shock within 0.02~ft of the wall,
+shows why. It is 93\% to 99\% of the DBM error in density, temperature
+and $|V|$, and 69\% to 74\% of WIND's. So in these three quantities the
+no-shock error is mostly the wall layer, and the DBM layer, thinner and
+lower at its peak, gives the smaller error. In pressure the wall share
+is small ($14\%$ of ours, $11\%$ of WIND's); most of the DBM pressure
+error there is the ripple behind the shock (Section~\ref{sec:plateau}). About 68\% of the no-shock region lies
+ahead of the shock, where neither code has any error; this lowers both
+codes' values in the same proportion.
+
+Since the layer's strength falls only slowly and its thickness stays
+close to a fixed number of cells, its $L_2$ error falls close to
+$h^{1/2}$ (Section~\ref{sec:shockorder}). The observed orders of the
+no-shock density and temperature errors between grids C and D are 0.54
+and 0.52 for ours, and 0.46 and 0.47 for WIND.
+
+% ---------------------------------------------------------------------------
+\subsection{Grid convergence}
+\label{sec:convergence}
+% ---------------------------------------------------------------------------
+
+Each region converges as the error that dominates it allows
+(Fig.~\ref{fig:conv}; all values in Table~\ref{tab:conv},
+Appendix~\ref{app:tables}).
+\begin{itemize}
+  \item \textbf{Whole region.} The observed orders are 0.45 to 0.49 for
+        DBM and 0.42 to 0.62 for WIND, close to the limit of $\tfrac12$
+        set by the captured shock (Section~\ref{sec:shockorder}). WIND's
+        errors are lower, except in $|V|$ on grids A and B, because its
+        captured shock is narrower in feet and sits differently relative to
+        the exact shock
+        (Section~\ref{sec:shock}). The $L_1$ orders are 0.91 to 0.97
+        for DBM and 0.92 to 1.11 for WIND, close to their limit of 1.
+  \item \textbf{No shock.} The density and temperature errors converge at
+        close to order $\tfrac12$ for both codes from grid B on, set by the wall layer
+        (Section~\ref{sec:wall}). The DBM pressure error, mostly the
+        ripple behind the shock, converges at order 1.15 to 1.56.
+  \item \textbf{Plateau.} The DBM orders lie between 0.60 and 1.68, so
+        the plateau errors fall at about first order. In pressure the
+        error is mostly the ripple behind the shock, which halves on
+        each finer grid (Section~\ref{sec:plateau}). WIND's orders
+        change irregularly, between 0.97 and 3.76. For density,
+        temperature and $|V|$ they mostly measure the tail of its wall
+        layer leaving a fixed window as the layer thins, and we do not
+        read them as the order of the scheme.
+\end{itemize}
+
+\begin{figure}[!tb]
+\centering
+\includegraphics[width=\textwidth]{res_convergence_L2.png}
+\caption{$L_2$ error against cell size $h$: DBM (solid, filled circles)
+and WIND (dashed, open squares), over the whole region (violet), the region
+without the shock (red) and the plateau (gold). Dotted lines show slopes
+of $\tfrac12$ and 1. The ticks mark our four grids; WIND's cell sizes
+differ from ours by about 1\%.}
+\label{fig:conv}
+\end{figure}
+
+% ---------------------------------------------------------------------------
+\subsection{Conclusions and limitations}
+\label{sec:ressummary}
+% ---------------------------------------------------------------------------
+
+\begin{itemize}
+  \item \textbf{Shock position.} The DBM shock angle is within
+        $0.004^\circ$ of the exact value on every grid, and within
+        $0.0001^\circ$ on grid D.
+  \item \textbf{Behind the shock.} In the plateau the DBM $L_2$ errors on
+        grid D are lower than WIND's in density, temperature and $|V|$
+        (2.0, 3.8 and 2.2 times), and lower in these three on every
+        grid. WIND's pressure error is 1.37 times lower, because of a
+        ripple behind the DBM shock. The ripple has zero mean, reaches
+        about $0.44\%$ next to the shock, where WIND's error is as large,
+        and $0.21\%$ in the worst plateau cell, and halves with each grid
+        refinement.
+  \item \textbf{Away from the shock.} The DBM density and temperature
+        errors are 1.49 times lower than WIND's and the $|V|$ error 3.0
+        times lower, all set mostly by the wall layer; WIND's pressure
+        error is 1.34 times lower.
+  \item \textbf{At the wall.} Both codes carry an entropy error of about
+        1\% ($+1.00\%$ for ours, $+0.85\%$ for WIND's next to the wall),
+        made at the tip, whose strength falls only slowly with the grid.
+  \item \textbf{At the shock.} The DBM shock is 1.22 times wider than
+        WIND's in feet but nearly the same in cells (1.91 against
+        1.88); the difference is WIND's finer grid at the shock. WIND's
+        whole-region $L_2$ errors are 5.3 to 14.3\% lower. With each
+        profile at its best offset, the two codes are within 5\% of each
+        other: WIND is lower in pressure and density, the DBM in
+        temperature and $|V|$.
+        Both codes converge there at order $\tfrac12$, as a captured
+        shock must.
+\end{itemize}
+The DBM solver falls short in two places: the pressure ripple behind the
+shock, where WIND does better, and the wall entropy layer, which WIND
+shares.
+
+The results have three limitations. First, the cause of the pressure
+ripple is not isolated. The likeliest link, that the published
+constants set $\alpha = 2.12$ at about half the fastest wave speed, was
+not tested, because a larger $\alpha$ needs other constants
+(Section~\ref{sec:plateau}). Second, the results depend slightly on when
+the WENO weights are frozen: on grid C a later freeze raised the worst
+plateau pressure error from $0.27\%$ to $0.31\%$, and the plateau
+pressure numbers carry an uncertainty of this size
+(Section~\ref{sec:plateau}, Appendix~\ref{app:dev}). Third, the
+departure from equilibrium that streaming creates within each stage,
+before the collision removes it, is not measured, and the flow variables
+cannot show it (Section~\ref{sec:euler}).
+
+% ===========================================================================
+%  REFERENCES  (add new \bibitem entries in the order they are first cited)
+% ===========================================================================
+{\small
+\begin{thebibliography}{99}
+\setlength{\itemsep}{0.15em}
+\addcontentsline{toc}{section}{References}
+\markboth{References}{}
+\bibitem{shirsat2022}
+  A.~U.~Shirsat, S.~G.~Nayak and D.~V.~Patil,
+  ``Simulation of high-Mach-number inviscid flows using a third-order
+  Runge--Kutta and fifth-order WENO-based finite-difference lattice
+  Boltzmann method,''
+  \emph{Phys.\ Rev.\ E} \textbf{106}, 025314 (2022).
+
+\bibitem{kt2004}
+  T.~Kataoka and M.~Tsutahara,
+  ``Lattice Boltzmann method for the compressible Euler equations,''
+  \emph{Phys.\ Rev.\ E} \textbf{69}, 056702 (2004).
+
+\bibitem{xu2021}
+  L.~Xu, R.~Chen and X.-C.~Cai,
+  ``Parallel finite-volume discrete Boltzmann method for inviscid
+  compressible flows on unstructured grids,''
+  \emph{Phys.\ Rev.\ E} \textbf{103}, 023306 (2021).
+
+\bibitem{pan2007}
+  X.~F.~Pan, A.~Xu, G.~Zhang and S.~Jiang,
+  ``Lattice Boltzmann approach to high-speed compressible flows,''
+  \emph{Int.\ J.\ Mod.\ Phys.\ C} \textbf{18}, 1747 (2007).
+
+\bibitem{venkat1995}
+  V.~Venkatakrishnan,
+  ``Convergence to steady state solutions of the Euler equations on
+  unstructured grids with limiters,''
+  \emph{J.\ Comput.\ Phys.} \textbf{118}, 120 (1995).
+
+\bibitem{boscheri2021}
+  W.~Boscheri and G.~Dimarco,
+  ``High order finite volume schemes with IMEX time stepping for the
+  Boltzmann model on unstructured meshes,''
+  \emph{Comput.\ Methods Appl.\ Mech.\ Eng.} \textbf{387}, 114180 (2021).
+
+\bibitem{chig2008}
+  S.~Chigullapalli, A.~Venkattraman, A.~A.~Alexeenko and M.~S.~Ivanov,
+  ``Non-equilibrium flow modeling using high-order schemes for the
+  Boltzmann model equations,''
+  AIAA Paper 2008-3929, 40th AIAA Thermophysics Conference (2008).
+
+\bibitem{borges2008}
+  R.~Borges, M.~Carmona, B.~Costa and W.~S.~Don,
+  ``An improved weighted essentially non-oscillatory scheme for hyperbolic
+  conservation laws,''
+  \emph{J.\ Comput.\ Phys.} \textbf{227}, 3191 (2008).
+
+\bibitem{jiang1996}
+  G.-S.~Jiang and C.-W.~Shu,
+  ``Efficient implementation of weighted ENO schemes,''
+  \emph{J.\ Comput.\ Phys.} \textbf{126}, 202 (1996).
+
+\bibitem{nparc}
+  NPARC Alliance Verification and Validation Archive,
+  ``Supersonic Wedge Flow,''
+  \url{https://www.grc.nasa.gov/WWW/wind/valid/wedge/wedge.html}.
+
+\bibitem{anderson}
+  J.~D.~Anderson,
+  \emph{Modern Compressible Flow: With Historical Perspective},
+  Ch.~4, McGraw-Hill.
+
+\bibitem{laxwendroff}
+  P.~Lax and B.~Wendroff,
+  ``Systems of conservation laws,''
+  \emph{Commun.\ Pure Appl.\ Math.} \textbf{13}, 217 (1960).
+
+\bibitem{hu2013}
+  X.~Y.~Hu, N.~A.~Adams and C.-W.~Shu,
+  ``Positivity-preserving method for high-order conservative schemes
+  solving compressible Euler equations,''
+  \emph{J.\ Comput.\ Phys.} \textbf{242}, 169 (2013).
+
+\bibitem{shu1988}
+  C.-W.~Shu and S.~Osher,
+  ``Efficient implementation of essentially non-oscillatory
+  shock-capturing schemes,''
+  \emph{J.\ Comput.\ Phys.} \textbf{77}, 439 (1988).
+
+\end{thebibliography}
+}
+
+% ===========================================================================
+%  APPENDICES
+% ===========================================================================
+\clearpage
+\appendix
+
+% ===========================================================================
+\section{Oblique-shock relations}
+\label{app:shockrel}
+
+This appendix derives the exact solution of Section~\ref{sec:exact}; the
+relations are standard~\cite{anderson}.
+
+\paragraph{Shock angle.}
+An oblique shock is a normal shock with a tangential velocity added on.
+The tangential velocity $u_t$ is the same on both sides of the shock.
+Upstream, $u_{n1} = u_t\tan\beta$. Downstream the flow has turned
+through $\theta$, so $u_{n2} = u_t\tan(\beta-\theta)$. Dividing the two,
+and using continuity, $\rho_1 u_{n1} = \rho_2 u_{n2}$, gives
+\begin{equation}
+  \frac{\tan(\beta-\theta)}{\tan\beta}
+  = \frac{u_{n2}}{u_{n1}}
+  = \frac{\rho_1}{\rho_2}
+  = \frac{(\gamma-1)M_1^2\sin^2\beta + 2}{(\gamma+1)M_1^2\sin^2\beta},
+\end{equation}
+where the last step is the normal-shock density ratio at
+$M_{n1} = M_1\sin\beta$. Expanding $\tan(\beta-\theta)$ and solving for
+$\tan\theta$ gives the $\theta$--$\beta$--$M$ relation,
+Eq.~\eqref{eq:tbm}. The solver finds the weak root numerically,
+searching only between the Mach angle
+$\mu = \sin^{-1}(1/M_1) = 23.58^\circ$ (the weakest possible wave) and
+the shock angle $\beta_{\max}$ at which the deflection $\theta$ in
+Eq.~\eqref{eq:tbm} is largest; the weak solution always lies below it.
+
+\paragraph{Jumps across the shock.}
+Once $\beta$ is known, the normal-shock relations apply to the normal
+Mach number $M_{n1} = M_1 \sin\beta \approx 1.50$. The pressure, density
+and temperature ratios across the shock are
+\begin{align}
+  \frac{p_2}{p_1}       &= 1 + \frac{2\gamma}{\gamma+1}\left(M_{n1}^2 - 1\right), \\
+  \frac{\rho_2}{\rho_1} &= \frac{(\gamma+1)M_{n1}^2}{(\gamma-1)M_{n1}^2 + 2}, \\
+  \frac{T_2}{T_1}       &= \frac{p_2/p_1}{\rho_2/\rho_1},
+\end{align}
+and the Mach number behind the shock is
+\begin{equation}
+  M_{n2}^2 = \frac{1 + \tfrac{\gamma-1}{2}M_{n1}^2}
+                  {\gamma M_{n1}^2 - \tfrac{\gamma-1}{2}}, \qquad
+  M_2 = \frac{M_{n2}}{\sin(\beta - \theta)} .
+\end{equation}
+Behind the shock the flow runs parallel to the wedge face with speed
+$U_2 = M_2\sqrt{\gamma T_2}$. Table~\ref{tab:exact} lists the resulting
+values.
+
+% ===========================================================================
+\section{Equilibrium coefficients}
+\label{app:eq}
+
+For the KT-D2V9 velocity set (Table~\ref{tab:d2v9}), the coefficients of
+the equilibrium, Eq.~\eqref{eq:feq}, are (Ref.~\cite{kt2004},
+Eqs.~23--24)
+\begin{align}
+  \text{rest } (i=1):\quad
+    & A_1 = \frac{(b-2)\,T}{\eta_0^2}, \qquad B_1 = D_1 = 0, \\
+  \text{axis } (i=2\text{--}5):\quad
+    & A_i = \frac{-v_2^2 + \bigl[(b-2)v_2^2/\eta_0^2 + 2\bigr]T
+            + (v_2^2/v_1^2)\,|\uu|^2}{4\,(v_1^2 - v_2^2)}, \nonumber\\
+    & B_i = \frac{-v_2^2 + (b+2)\,T + |\uu|^2}{2\,v_1^2\,(v_1^2 - v_2^2)},
+      \qquad D_i = \frac{1}{2v_1^4}, \\
+  \text{diagonal } (i=6\text{--}9):\quad
+    & A_i = \frac{-v_1^2 + \bigl[(b-2)v_1^2/\eta_0^2 + 2\bigr]T
+            + (v_1^2/v_2^2)\,|\uu|^2}{4\,(v_2^2 - v_1^2)}, \nonumber\\
+    & B_i = \frac{-v_1^2 + (b+2)\,T + |\uu|^2}{2\,v_2^2\,(v_2^2 - v_1^2)},
+      \qquad D_i = \frac{1}{2v_2^4} .
+\end{align}
+These satisfy the nine moment conditions of Section~\ref{sec:equil} for
+any constants with $v_1, v_2 > 0$, $v_1 \neq v_2$ and $\eta_0 \neq 0$.
+Ref.~\cite{kt2004} and the solver's startup check write the two energy
+conditions without the factor $\tfrac12$, so their right sides are $2E$
+and $2(E+p)\,\uu$; the conditions are the same.
+
+\paragraph{Constants.}
+The solver uses $v_1 = 1$, $v_2 = 3$ and $\eta_0 = 2$, the values
+Kataoka and Tsutahara use in all their numerical examples
+(Ref.~\cite{kt2004}, Sec.~IV). Only the model is taken from the paper.
+Kataoka and Tsutahara use a relaxation time $\epsilon = 10^{-4}$ or
+$10^{-3}$ (the same quantity as our $\tau$), a time step
+$\Delta t = \epsilon/4$, and first-order explicit time stepping with
+second-order upwind differences. This study keeps its own
+$\tau = 5\times10^{-6}$, time step and scheme (Section~\ref{sec:method}).
+
+The tests they show are one-dimensional and subsonic, with local Mach
+numbers below 0.9, and they warn that the model can become unstable
+where the local Mach number exceeds 1. This Mach~2.5 flow lies outside
+those tests. With these constants the flow velocity lies outside the
+square of particle velocities, the equilibrium has large negative
+populations (Section~\ref{sec:equil}), and $\alpha = 2.12$ is about half
+the fastest wave speed (Section~\ref{sec:split}). In the freestream the
+equilibrium populations range from $-2.48\rho$ to $2.83\rho$, and their
+absolute values add up to $10.8\rho$; during the grid A run the smallest
+population was $-2.50\rho$. The runs are nevertheless stable and
+converged (Section~\ref{sec:split}, Table~\ref{tab:runs}).
+
+% ===========================================================================
+\section{Grid matching}
+\label{app:grid}
+
+This appendix gives the details behind the matched grids of
+Section~\ref{sec:grids} and Table~\ref{tab:grids}.
+
+\paragraph{WIND's grids.}
+WIND's grids are body-fitted (Fig.~\ref{fig:gridcmp}). In NASA's frame
+(Fig.~\ref{fig:gridcmp}a) a WIND grid is regular ahead of the tip. Over
+the wedge, each column of points runs from the $15^\circ$ face up to the
+flat top at $y = 1$~ft, so the same number of points fills a column that
+gets shorter downstream. Rotated into our frame (Fig.~\ref{fig:gridcmp}b),
+the lines of points that run up from the wall are tilted by about
+$15^\circ$ (at most $18.5^\circ$) against our $y$ axis, and WIND's spacing
+varies:
+\begin{itemize}
+  \item along the wall, it stays within about 7\%; on the wall itself it
+        equals NASA's nominal value to within 1\%;
+  \item normal to the wall, it is largest next to the wall and shrinks with
+        height (up to about the shock) and with distance downstream, by
+        about 1.7 times overall.
+\end{itemize}
+
+\paragraph{The median spacing.}
+A uniform grid can only match WIND's typical spacing in each direction.
+Our cell width $\Delta x$ is the median spacing of WIND's points along the
+wall, and our cell height $\Delta y$ the median spacing normal to the
+wall (Fig.~\ref{fig:gridcmp}c). Each spacing is measured as the
+along-wall (or wall-normal) distance between neighbouring WIND points,
+over the error region $0 \le x \le 0.95$~ft, $0 \le y \le 0.55$~ft.
+
+\paragraph{Nominal and median spacing.}
+\emph{Nominal} in Table~\ref{tab:grids} is the spacing NASA states for
+each WIND grid, which is WIND's spacing along the wedge face, measured on
+the face. Our spacings are medians over the whole error region, where
+WIND's spacing is smaller than on the wall, so they come out below
+nominal on every grid: $\Delta x$ by about 4\%, $\Delta y$ by about 15\%,
+and the effective cell size $h = \sqrt{\Delta x\,\Delta y}$ by about
+10\%. This does not make our grids finer than WIND's, because the nominal
+value describes WIND's spacing on the wall only. Over the error region,
+WIND's real average cell size, the square root of its mean cell area,
+equals our $h$ to within about 1\%, and the two grids hold nearly the
+same number of cells there (ours has 1.7 to 2.6\% more).
+
+\paragraph{Point and cell counts.}
+\emph{Points} in Table~\ref{tab:grids} counts WIND's grid points over
+NASA's whole domain ($-0.5 \le x \le 1.0$~ft, up to $y = 1.0$~ft in NASA's
+frame), and \emph{Cells} counts our cells over our whole domain. Our
+counts are smaller only because our domain is smaller.
+
+\paragraph{Reproducing the grids.}
+In the solver, the setting \mbox{\texttt{gridSet = 'wind'}} selects the
+matched grids, and the script \texttt{make\_final\_results.m} runs
+them.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[height=0.72\textheight,keepaspectratio]{grid_comparison.png}
+\caption{Grid A of each code. (a) NASA's WIND grid in NASA's frame, as
+stored in NASA's file. (b) The same grid rotated $15^\circ$ into our frame
+and cropped to our domain. Its lines are tilted against our axes, and its
+rows are closer together high up and toward the right. (c) Our grid:
+uniform rectangles whose width and height are WIND's median spacing along
+and normal to the wall in (b). Grids B to D follow the same pattern at
+finer spacing.}
+\label{fig:gridcmp}
+\end{figure}
+
+% ===========================================================================
+\section{WENO5-Z formulas}
+\label{app:weno}
+
+This appendix gives the formulas behind step 3 (Section~\ref{sec:weno}).
+As there, the population index $i$ and the sign are dropped: $g_m$ means
+$g_i^{+}$ (or $g_i^{-}$) in cell $m$, and $k = 0, 1, 2$ numbers the three
+groups of cells.
+
+\paragraph{Three estimates.}
+For the right-moving part at face $m+\frac12$:
+\begin{align}
+  q_0 &= \tfrac16\left(-g_{m-1} + 5g_m + 2g_{m+1}\right)
+         && \text{cells } m-1,\ m,\ m+1, \\
+  q_1 &= \tfrac16\left(2g_m + 5g_{m+1} - g_{m+2}\right)
+         && \text{cells } m,\ m+1,\ m+2, \\
+  q_2 &= \tfrac16\left(2g_{m-2} - 7g_{m-1} + 11g_m\right)
+         && \text{cells } m-2,\ m-1,\ m.
+\end{align}
+$q_0$ uses the centred group, $q_1$ the group shifted right, and $q_2$
+the group shifted left, on the side the flow comes from.
+
+\paragraph{Smoothness indicators.}
+\begin{align}
+  \mathrm{IS}_0 &= \tfrac{13}{12}\left(g_{m-1} - 2g_m + g_{m+1}\right)^2
+           + \tfrac14\left(g_{m-1} - g_{m+1}\right)^2, \\
+  \mathrm{IS}_1 &= \tfrac{13}{12}\left(g_m - 2g_{m+1} + g_{m+2}\right)^2
+           + \tfrac14\left(3g_m - 4g_{m+1} + g_{m+2}\right)^2, \\
+  \mathrm{IS}_2 &= \tfrac{13}{12}\left(g_{m-2} - 2g_{m-1} + g_m\right)^2
+           + \tfrac14\left(g_{m-2} - 4g_{m-1} + 3g_m\right)^2 .
+\end{align}
+Each $\mathrm{IS}_k$ is small when the three values lie on a smooth
+curve and large when they contain a jump.
+
+\paragraph{WENO weights.}
+Each group first gets a raw weight $a_k$. The raw weights are then
+scaled so that they add to one:
+\begin{equation}
+  a_k = d_k\left(1 + \frac{\tau_5}{\mathrm{IS}_k + \varepsilon}\right), \qquad
+  w_k = \frac{a_k}{a_0 + a_1 + a_2}, \qquad
+  \tau_5 = |\mathrm{IS}_1 - \mathrm{IS}_2| ,
+\end{equation}
+with the ideal weights $d_0 = 0.6$, $d_1 = 0.3$ and $d_2 = 0.1$. The
+small number $\varepsilon = 10^{-40}$ only prevents division by zero.
+$\tau_5$ compares the two outer groups, so it measures roughness over all
+five cells: it is tiny in smooth flow and large when the five cells
+contain a jump. (It is unrelated to the relaxation time $\tau$.) When
+$\tau_5 = 0$, for example when all three groups are equally smooth, the
+weights are exactly the ideal ones. When one group is much smoother than
+the others, its $a_k$ becomes much larger, and it takes almost all the
+weight. The face value is
+$\hat g_{m+\frac12} = w_0 q_0 + w_1 q_1 + w_2 q_2$.
+
+\paragraph{Left-moving part and faces between rows.}
+The left-moving part is handled the same way, mirrored about the face:
+$g_{m-2}, \dots, g_{m+2}$ become $g_{m+3}, \dots, g_{m-1}$, so that the
+group on the side the flow comes from is now on the right. Faces between
+rows use the same formulas along a column of cells.
+
+\paragraph{Shared WENO weights.}
+The solver applies the weight formula to the summed indicators
+$\mathrm{IS}_k = \sum_i \mathrm{IS}_k^{(i)}/s_i^2$ of
+Section~\ref{sec:weno}, where $\mathrm{IS}_k^{(i)}$ is $\mathrm{IS}_k$
+computed from population $i$ alone. For the right-moving part the scale
+of population $i$ is its average size over the five cells,
+\begin{equation}
+  s_i = \tfrac15\left(|g_{i,m-2}| + |g_{i,m-1}| + |g_{i,m}|
+        + |g_{i,m+1}| + |g_{i,m+2}|\right) .
+\end{equation}
+For the left-moving part, $s_i$ is taken over the mirrored cells $m-1$
+to $m+3$. The smallest positive floating-point number is added to
+$s_i^2$. A population that is exactly zero over the stencil ($g_i^{+}$
+for $c_{ix} = -\alpha$, $g_i^{-}$ for $c_{ix} = +\alpha$) then adds
+nothing to $\mathrm{IS}_k$.
+
+% ===========================================================================
+\section{Development checks}
+\label{app:dev}
+% ===========================================================================
+
+These checks were made while the solver was developed. They support
+choices described in the main text but are not needed to follow it.
+
+\paragraph{Square development grids.}
+Before the matched grids of Section~\ref{sec:grids} were built, the
+solver was developed on square cells of 0.02, 0.01, 0.005 and 0.0025~ft.
+Three of the checks below use square grids of $0.02$ and $0.01$~ft
+($60 \times 30$ and $120 \times 60$ cells): the comparison of shared and
+own WENO weights, the time of the WENO freeze, and the limiter record.
+All checks use the published constants and, unless stated, the solver's
+default settings.
+
+\paragraph{Shared and own WENO weights (Section~\ref{sec:weno}).}
+On the square $0.01$~ft grid, the run with shared weights ended with a
+residual of $2.1\times10^{-12}$ and a temperature scatter behind the
+shock (standard deviation) of $0.080\%$. With each population's own
+weights and no freezing, the residual stayed near 1 for the whole run
+and the scatter was $0.54\%$. With own weights frozen after two
+flow-throughs, the positivity limiter began to act three steps after
+the freeze, and 32 steps after it the first-order flux failed the
+positivity check and the run stopped. The $0.02$~ft grid behaved the
+same way: a scatter of $0.145\%$ with shared weights and $0.76\%$ with
+own weights unfrozen, and a stop 11 steps after the freeze with own
+weights frozen.
+
+\paragraph{Time of the WENO freeze (Section~\ref{sec:weno}).}
+The solver freezes the WENO weights after two flow-throughs. At that
+time, and at four, the residual is still $2.7$ to $6.3\times10^{-2}$, so
+neither freeze fixes a fully settled solution. Freezing after four
+instead, followed by the same eight flow-throughs, therefore changes the
+steady state slightly. On the square grids of $0.02$ and $0.01$~ft it
+moved the plateau pressure by up to $0.13\%$ and $0.022\%$ cell by
+cell, and changed the third digit of several plateau errors. On the
+matched grid C the later freeze left the shock angle within
+$0.0002^\circ$ ($36.9446^\circ$ against $36.9444^\circ$), the mean
+errors behind the shock below $0.0003\%$ in both runs, and the
+temperature scatter and wall-pressure deviation unchanged; it raised
+the worst plateau pressure error from $0.27\%$ to $0.31\%$. This is the
+measured sensitivity of the results to the freeze time. The solver
+keeps the freeze at two flow-throughs.
+
+\paragraph{Wall-flux check at startup.}
+At startup the program checks, on the initial flow, that the mass,
+tangential-momentum and energy fluxes through the wall
+(Section~\ref{sec:bc}) are zero to round-off. This tests the mirror swap
+of the wall ghost cells on the initial state; it is not a check of the
+final solution.
+
+\paragraph{Startup check of the exact solution.}
+The solver computes the exact region-2 values of Table~\ref{tab:exact}
+at startup, and stops if its shock angle $\beta$ or its $M_2$ disagrees
+with NASA's published table~\cite{nparc}.
+
+\paragraph{Startup check of the equilibrium.}
+Each time it starts, the solver builds the equilibrium for one arbitrary
+test state (not the freestream) and compares its nine moments with the
+right sides of the moment conditions (Section~\ref{sec:equil}). The run
+stops if any of them is off by more than a small tolerance. This catches
+any error in the coefficients of Appendix~\ref{app:eq}.
+
+\paragraph{Per-population upwinding (Section~\ref{sec:split}).}
+The alternative to one shared $\alpha$ is to take each population's
+face value from the cell it comes from, by the sign of its own velocity
+(upwinding). At first order this adds to each population a numerical
+dissipation term proportional to its own speed $|c_{ix}|$. Summed over
+the nine populations, these terms form a dissipation matrix for $\rho$,
+$\rho\uu$ and $E$. That matrix is built from the KT equilibrium, which
+is not a positive function (Section~\ref{sec:equil}). In this flow the
+matrix has eigenvalues with negative real part. In the freestream they
+are $-1.51 \pm 0.94i$ for the flux along the wall
+($x$ faces) and $-1.84$ for the flux normal to it ($y$ faces); behind
+the shock they are $-0.82 \pm 1.43i$ and $-1.51$. At rest all are
+positive. Along those combinations of the flow variables the scheme
+sharpens errors instead of smoothing them.
+
+Two tests show this directly. They use a row of 200 cells with
+first-order fluxes, SSP-RK3 and exact collision. In a uniform
+freestream with random disturbances of size $10^{-8}$, per-population
+upwinding made the disturbances grow about $6\times10^{6}$ times by
+$t = 0.023$, while with one shared $\alpha$ they decayed. In a test
+with a standing normal shock at the wedge's normal Mach number,
+$1.503$, the temperature next to the shock turned negative within 20
+time steps ($t \approx 0.008$). A time step 16 times smaller failed at
+the same time, and a smoothed initial shock only a little later
+($t \approx 0.02$). The same test with one shared $\alpha$ converged to
+a steady shock. The eigenvalues alone do not decide stability: the
+disturbances also grew at the upstream state of the shock test, where
+all eigenvalues have positive real part. The evidence for instability is
+the growth tests.
+
+\paragraph{Positivity limiter record (Section~\ref{sec:method}, step 4).}
+Two runs with the solver's scheme recorded the limiter factor $\phi$:
+one on the square $0.02$~ft grid and one on grid A, each for the full
+ten flow-throughs. In both, $\phi$ was 1 at every face, in every stage
+of every time step, start-up included: $24.7$ million face checks on the
+square grid and $33.8$ million on grid A. A five-flow-through run on
+grid A also had no NaN, and its smallest density and temperature over
+all stages were $0.983$ and $0.984$. The limiter did act in the test
+runs with each population's own WENO weights
+(Section~\ref{sec:weno}): on the square $0.01$~ft grid it lowered $\phi$
+at 88 of 195 million face checks, to $0.35$ at the least, and when
+those weights were frozen the first-order flux itself failed the
+positivity check and the run stopped.
+
+% ===========================================================================
+\section{Full tables}
+\label{app:tables}
+
+\paragraph{Reaching steady state.}
+\label{sec:steady}
+Every run reaches a steady state, with its residual at or near round-off
+(Table~\ref{tab:runs}). The residual, the mean of
+$|\partial\rho/\partial t|$ over all cells, starts near 1. It falls by
+about one order of magnitude while the shock forms and settles, to
+between $5.35\times10^{-2}$ and $7.95\times10^{-2}$ at two
+flow-throughs, when the WENO weights are frozen. In the grid C check
+without the freeze it fell no further (Section~\ref{sec:plateau}).
+After the freeze it
+falls much faster. On grids B, C and D it levels off at
+$2.2\times10^{-12}$, $4.6\times10^{-12}$ and $7.5\times10^{-12}$ before
+the end of the run. This floor, times the time step, is the same change
+in density on all three grids, about $2\times10^{-15}$ per step, a few
+units of round-off for densities near 2; the floor rises on
+finer grids only because the time step is smaller. On grid A the
+residual is still falling at the end, at $1.14\times10^{-12}$. The
+machine load varied during the runs.
+
+\begin{table}[htbp]
+\centering
+\caption{The four runs. Each run lasts ten flow-throughs; the WENO
+weights are frozen at two. Residual: the mean of
+$|\partial\rho/\partial t|$ over all cells, at the last record before the
+weights are frozen and at the end of the run. Time: wall-clock time of
+the MATLAB run, indicative only. $\Delta t$ is in the units of
+Section~\ref{sec:nondim}.}
+\label{tab:runs}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+     &       &            &       & \multicolumn{2}{c}{Residual} & \\
+\cmidrule(lr){5-6}
+Grid & Cells & $\Delta t$ & Steps & before freezing & final & Time (min) \\
+\midrule
+A & $63 \times 35$   & $1.697\times10^{-3}$ & 2,498  & $5.35\times10^{-2}$ & $1.14\times10^{-12}$ & 0.5  \\
+B & $125 \times 71$  & $8.493\times10^{-4}$ & 4,952  & $7.95\times10^{-2}$ & $2.23\times10^{-12}$ & 4.0  \\
+C & $249 \times 141$ & $4.257\times10^{-4}$ & 9,887  & $7.73\times10^{-2}$ & $4.57\times10^{-12}$ & 19.2 \\
+D & $402 \times 228$ & $2.637\times10^{-4}$ & 15,928 & $7.86\times10^{-2}$ & $7.51\times10^{-12}$ & 53.1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[tbp]
+\centering
+\caption{Grid convergence. $L_2$ error in percent of the exact value in
+the three regions of Table~\ref{tab:regions}, for DBM and WIND on grids A
+to D, and the observed order $r$ between consecutive grids, computed from
+each code's own cell size $h$ (top rows). A captured shock limits the
+whole-region order to $\tfrac12$ (Section~\ref{sec:shockorder}). The
+whole-region $L_1$ errors on grid D (not tabulated) are lower for WIND in
+pressure, $0.245\%$ against $0.271\%$, and lower for the DBM in density,
+temperature and $|V|$, by 2\%, 13\% and 24\%.}
+\label{tab:conv}
+\small
+\renewcommand{\arraystretch}{1.08}
+\begin{tabular}{@{}llcccccccc@{}}
+\toprule
+ & & \multicolumn{4}{c}{Error (\%) on grid} & \multicolumn{3}{c}{Observed order $r$} \\
+\cmidrule(lr){3-6}\cmidrule(l){7-9}
+Quantity & Code & A & B & C & D & A--B & B--C & C--D \\
+\midrule
+$h$ (ft) & DBM  & 0.01803 & 0.00902 & 0.00452 & 0.00280 & & & \\
+         & WIND & 0.01815 & 0.00911 & 0.00457 & 0.00283 & & & \\
+\midrule
+\multicolumn{9}{@{}l}{\emph{Whole region}, $L_2$} \\
+$p$       & DBM  & 7.5089 & 5.4864 & 3.9402 & 3.1121 & 0.45 & 0.48 & 0.49 \\
+          & WIND & 6.2819 & 4.7104 & 3.3339 & 2.6664 & 0.42 & 0.50 & 0.47 \\
+$\rho$    & DBM  & 4.8627 & 3.5297 & 2.5292 & 1.9975 & 0.46 & 0.48 & 0.49 \\
+          & WIND & 4.4363 & 3.1924 & 2.2258 & 1.7635 & 0.48 & 0.52 & 0.49 \\
+$T$       & DBM  & 2.1470 & 1.5556 & 1.1135 & 0.8791 & 0.47 & 0.48 & 0.49 \\
+          & WIND & 1.9764 & 1.4165 & 0.9864 & 0.7822 & 0.48 & 0.52 & 0.49 \\
+$|V|$     & DBM  & 1.0514 & 0.7559 & 0.5398 & 0.4263 & 0.48 & 0.49 & 0.49 \\
+          & WIND & 1.1892 & 0.7778 & 0.5209 & 0.4038 & 0.62 & 0.58 & 0.53 \\
+\midrule
+\multicolumn{9}{@{}l}{\emph{No shock}, $L_2$} \\
+$p$       & DBM  & 0.1811 & 0.0760 & 0.0342 & 0.0163 & 1.25 & 1.15 & 1.56 \\
+          & WIND & 1.5669 & 0.1522 & 0.0229 & 0.0122 & 3.38 & 2.75 & 1.31 \\
+$\rho$    & DBM  & 0.2759 & 0.1716 & 0.1170 & 0.0903 & 0.69 & 0.55 & 0.54 \\
+          & WIND & 1.1519 & 0.2540 & 0.1678 & 0.1345 & 2.19 & 0.60 & 0.46 \\
+$T$       & DBM  & 0.2396 & 0.1669 & 0.1156 & 0.0902 & 0.52 & 0.53 & 0.52 \\
+          & WIND & 0.5171 & 0.2304 & 0.1680 & 0.1344 & 1.17 & 0.46 & 0.47 \\
+$|V|$     & DBM  & 0.0834 & 0.0554 & 0.0385 & 0.0300 & 0.59 & 0.53 & 0.52 \\
+          & WIND & 0.3321 & 0.1471 & 0.1100 & 0.0887 & 1.18 & 0.42 & 0.45 \\
+\midrule
+\multicolumn{9}{@{}l}{\emph{Plateau}, $L_2$} \\
+$p$       & DBM  & 0.2510 & 0.1280 & 0.0624 & 0.0309 & 0.97 & 1.04 & 1.47 \\
+          & WIND & 1.3886 & 0.1040 & 0.0379 & 0.0226 & 3.76 & 1.47 & 1.08 \\
+$\rho$    & DBM  & 0.2360 & 0.1053 & 0.0454 & 0.0233 & 1.17 & 1.22 & 1.40 \\
+          & WIND & 1.0749 & 0.2177 & 0.1113 & 0.0469 & 2.31 & 0.97 & 1.81 \\
+$T$       & DBM  & 0.1682 & 0.0633 & 0.0198 & 0.0115 & 1.41 & 1.68 & 1.15 \\
+          & WIND & 0.5796 & 0.2260 & 0.1161 & 0.0441 & 1.37 & 0.97 & 2.03 \\
+$|V|$     & DBM  & 0.1468 & 0.0563 & 0.0188 & 0.0141 & 1.38 & 1.59 & 0.60 \\
+          & WIND & 0.4465 & 0.1747 & 0.0846 & 0.0304 & 1.36 & 1.05 & 2.14 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\end{document}
