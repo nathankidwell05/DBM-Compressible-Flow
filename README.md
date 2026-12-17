@@ -17,13 +17,16 @@ NASA's WIND (right), drawn with the wedge face along the bottom edge.</em></p>
 ## Research path
 
 ```mermaid
-flowchart TD
-    A["<b>Stage 1: 1D Sod shock tube</b><br/>KT-D1V5 model, 5 velocities<br/>MUSCL + generalized minmod, SSP-RK3"]
-    B["<b>Grid convergence and limiter study</b><br/>5 grids, 3,125 to 50,000 cells<br/>5 limiters compared"]
-    C["<b>Time-scheme study</b><br/>IMEX-SSP2: same accuracy,<br/>100 to 1,300 times faster"]
-    D["<b>Stage 2: 2D supersonic wedge</b><br/>KT-D2V9 model, 9 velocities<br/>WENO5-Z, SSP-RK3, exact collision"]
-    E["<b>Validation</b><br/>Exact oblique-shock solution<br/>and NASA WIND on grids A to D"]
-    A --> B --> C --> D --> E
+flowchart LR
+    subgraph S1["Stage 1: 1D Sod shock tube, KT-D1V5"]
+        direction TB
+        A["Solver<br/>MUSCL, generalized minmod, SSP-RK3"] --> B["Grid convergence<br/>and limiter study"] --> C["Time-scheme study<br/>IMEX-SSP2"]
+    end
+    subgraph S2["Stage 2: 2D supersonic wedge, KT-D2V9"]
+        direction TB
+        D["Solver<br/>WENO5-Z, SSP-RK3, exact collision"] --> E["Validation against the exact<br/>solution and NASA WIND"]
+    end
+    S1 --> S2
 ```
 
 | Stage | Problem | What it established | Folder |
