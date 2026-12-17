@@ -1,0 +1,23 @@
+# Operating system and MATLAB editor files
+.DS_Store
+*.asv
+*.fig
+
+# LaTeX build files
+*.aux
+*.log
+*.out
+*.toc
+*.synctex.gz
+
+# Output written by a standalone 1D run
+d1v5_sodshock_muscl_MC_RK3_latest.mat
+
+# Output of wedge runs outside final_results/
+2_supersonic_wedge_2d/results/
+2_supersonic_wedge_2d/figures/
+2_supersonic_wedge_2d/test.mat
+
+# NASA's archive files and the benchmark builder's working output
+2_supersonic_wedge_2d/data/nasa_source/
+2_supersonic_wedge_2d/data/benchmark_results/
